@@ -350,19 +350,35 @@
 
             <div class="p-8 space-y-8">
                 <div class="border-2 border-gray-100 rounded-xl bg-gray-50 p-6">
-                    <h2 class="text-xl font-semibold mb-4 text-gray-800">📸 Step 1: Upload Image for Face Detection</h2>
-                    <div id="uploadArea" class="border-2 border-dashed border-indigo-400 rounded-xl p-10 text-center bg-white cursor-pointer hover:border-purple-500 hover:bg-indigo-50 transition">
-                        <div class="text-5xl text-indigo-500 mb-3">📁</div>
-                        <h3 class="text-lg font-medium">Click to upload or drag & drop an image</h3>
-                        <p class="text-gray-500">Supported formats: JPG, PNG, GIF</p>
-                        <input type="file" id="fileInput" accept="image/*" class="hidden">
+                    <h2 class="text-xl font-semibold mb-1 text-gray-800">📸 Step 1: Enrollment (MediaPipe Face Detection)</h2>
+                    <p class="text-sm text-gray-500 mb-4">This step uses MediaPipe for robust detection and keypoints. It enrolls the face template for verification.</p>
+                    <div class="grid md:grid-cols-2 gap-4">
+                        <div id="uploadArea" class="border-2 border-dashed border-indigo-400 rounded-xl p-10 text-center bg-white cursor-pointer hover:border-purple-500 hover:bg-indigo-50 transition">
+                            <div class="text-5xl text-indigo-500 mb-3">📁</div>
+                            <h3 class="text-lg font-medium">Click to upload or drag & drop an image</h3>
+                            <p class="text-gray-500">Supported formats: JPG, PNG, GIF</p>
+                            <input type="file" id="fileInput" accept="image/*" class="hidden">
+                        </div>
+                        <div class="rounded-xl p-6 text-center bg-white border-2 border-indigo-400">
+                            <div class="text-5xl text-indigo-500 mb-3">🎥</div>
+                            <h3 class="text-lg font-medium">Or enroll via live camera</h3>
+                            <p class="text-gray-500 mb-3">Use your webcam to enroll your face template (MediaPipe)</p>
+                            <button id="startEnroll" class="px-5 py-2 rounded-full bg-indigo-600 text-white hover:bg-indigo-700 transition">Start Enrollment Camera</button>
+                            <button id="stopEnroll" class="ml-2 px-5 py-2 rounded-full bg-red-500 text-white hover:bg-red-600 transition" disabled>Stop</button>
+                            <div class="relative mt-3 flex justify-center">
+                                <video id="enrollVideo" autoplay muted class="w-full max-w-md rounded-xl shadow hidden"></video>
+                                <canvas id="enrollOverlay" class="absolute top-0 left-0 pointer-events-none hidden"></canvas>
+                            </div>
+                            <div id="enrollStatus" class="mt-2"></div>
+                        </div>
                     </div>
                     <div id="uploadStatus" class="mt-4"></div>
                     <div id="faceInfo" class="hidden mt-4"></div>
                 </div>
 
                 <div class="border-2 border-gray-100 rounded-xl bg-gray-50 p-6">
-                    <h2 class="text-xl font-semibold mb-4 text-gray-800">📹 Step 2: Live Camera Face Recognition</h2>
+                    <h2 class="text-xl font-semibold mb-1 text-gray-800">📹 Step 2: Live Verification (OpenCV Haar + Correlation)</h2>
+                    <p class="text-sm text-gray-500 mb-4">This step uses OpenCV Haar Cascade to detect your face and compares it to the enrolled template.</p>
                     <div class="flex flex-col md:flex-row md:items-center gap-5">
                         <div class="relative md:flex-1">
                             <video id="cameraVideo" autoplay muted class="w-full max-w-md rounded-xl shadow-xl"></video>

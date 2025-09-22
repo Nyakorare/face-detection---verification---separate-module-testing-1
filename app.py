@@ -162,11 +162,21 @@ def detect_faces_mediapipe(image):
             if x2 <= x1 or y2 <= y1:
                 continue
 
+            # Collect keypoints (landmarks) in absolute pixels if available
+            keypoints = []
+            if det.location_data and det.location_data.relative_keypoints:
+                for kp in det.location_data.relative_keypoints:
+                    keypoints.append([
+                        int(kp.x * width),
+                        int(kp.y * height)
+                    ])
+
             # Track best by score, tie-breaker by area
             area = (x2 - x1) * (y2 - y1)
             if score > best_score or (abs(score - best_score) < 1e-6 and best_bbox is not None and area > (best_bbox[2]-best_bbox[0])*(best_bbox[3]-best_bbox[1])):
                 best_score = score
                 best_bbox = [x1, y1, x2, y2]
+                best_keypoints = keypoints
 
         if best_bbox is None:
             return {}
@@ -187,7 +197,8 @@ def detect_faces_mediapipe(image):
         return {
             'face_0': {
                 'score': float(best_score),
-                'facial_area': [int(v) for v in best_bbox]
+                'facial_area': [int(v) for v in best_bbox],
+                'keypoints': best_keypoints if 'best_keypoints' in locals() else []
             }
         }
     except Exception as e:
@@ -322,13 +333,13 @@ def compare_faces():
         # Process the camera image
         image = process_image(image_data)
         
-        # Detect faces in camera image
+        # Detect faces in camera image using OpenCV Haar (verification step as requested)
         faces = detect_faces_opencv(image)
         
         if not faces:
             return jsonify({'match': False, 'message': 'No faces detected in camera'})
         
-        # Extract features from the first detected face
+        # Extract features from the first detected face (aligned by bbox)
         first_face = list(faces.values())[0]
         face_rect = first_face['facial_area']
         x, y, x2, y2 = face_rect
@@ -343,9 +354,9 @@ def compare_faces():
         is_match, similarity = compare_face_features(uploaded_face_features, camera_face_features)
         
         return jsonify({
-            'match': bool(is_match),  # Convert numpy bool to Python bool
+            'match': bool(is_match),
             'confidence': float(similarity),
-            'distance': float(1 - similarity),  # Convert similarity to distance
+            'distance': float(1 - similarity),
             'bbox': [int(x), int(y), int(x2), int(y2)],
             'face_confidence': float(first_face.get('score', 0.0))
         })
