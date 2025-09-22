@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face Detection & Recognition</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+
+        .main-content {
+            padding: 40px;
+        }
+
+        .section {
+            margin-bottom: 40px;
+            padding: 30px;
+            border: 2px solid #f0f0f0;
+            border-radius: 15px;
+            background: #fafafa;
+        }
+
+        .section h2 {
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 1.8em;
+        }
+
+        .upload-area {
+            border: 3px dashed #667eea;
+            border-radius: 15px;
+            padding: 40px;
+            text-align: center;
+            background: white;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .upload-area:hover {
+            border-color: #764ba2;
+            background: #f8f9ff;
+        }
+
+        .upload-area.dragover {
+            border-color: #764ba2;
+            background: #f0f4ff;
+        }
+
+        .upload-icon {
+            font-size: 3em;
+            color: #667eea;
+            margin-bottom: 20px;
+        }
+
+        .camera-section {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .camera-container {
+            flex: 1;
+            position: relative;
+        }
+
+        #cameraVideo {
+            width: 100%;
+            max-width: 400px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+
+        .camera-controls {
+            flex: 1;
+            padding: 20px;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 25px;
+            font-size: 1.1em;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin: 10px 5px;
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .btn.danger {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a52 100%);
+        }
+
+        .btn.success {
+            background: linear-gradient(135deg, #51cf66 0%, #40c057 100%);
+        }
+
+        .status {
+            padding: 15px;
+            border-radius: 10px;
+            margin: 20px 0;
+            font-weight: bold;
+        }
+
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+
+        .face-info {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+
+        .face-info h3 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+
+        .face-info p {
+            margin: 10px 0;
+            color: #666;
+        }
+
+        .confidence-bar {
+            width: 100%;
+            height: 20px;
+            background: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff6b6b 0%, #ffd93d 50%, #51cf66 100%);
+            transition: width 0.3s ease;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .preview-image {
+            max-width: 300px;
+            max-height: 300px;
+            border-radius: 10px;
+            margin: 20px 0;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+
+        .show-more-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 15px;
+            font-size: 0.9em;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin: 10px 0;
+        }
+
+        .show-more-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+        }
+
+        .detection-results {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+
+        .face-preview {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin: 15px 0;
+        }
+
+        .face-item {
+            background: #f8f9fa;
+            border: 2px solid #e9ecef;
+            border-radius: 10px;
+            padding: 15px;
+            text-align: center;
+            min-width: 150px;
+        }
+
+        .face-item h4 {
+            margin: 0 0 10px 0;
+            color: #333;
+        }
+
+        .face-item img {
+            max-width: 120px;
+            max-height: 120px;
+            border-radius: 8px;
+            border: 2px solid #667eea;
+            margin: 10px 0;
+        }
+
+        .face-stats {
+            font-size: 0.9em;
+            color: #666;
+        }
+
+        .face-stats p {
+            margin: 5px 0;
+        }
+
+        .detection-summary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 15px 0;
+            text-align: center;
+        }
+
+        .detection-summary h3 {
+            margin: 0 0 10px 0;
+        }
+
+        .detection-summary p {
+            margin: 5px 0;
+            opacity: 0.9;
+        }
+
+        @media (max-width: 768px) {
+            .camera-section {
+                flex-direction: column;
+            }
+            
+            .main-content {
+                padding: 20px;
+            }
+            
+            .header h1 {
+                font-size: 2em;
+            }
+            
+            .face-preview {
+                flex-direction: column;
+                align-items: center;
+            }
+            
+            .face-item {
+                min-width: 200px;
+                max-width: 300px;
+            }
+            
+            .detection-results {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎭 Face Detection & Recognition</h1>
+            <p>Upload an image to detect faces, then use live camera for face recognition</p>
+        </div>
+
+        <div class="main-content">
+            <!-- Upload Section -->
+            <div class="section">
+                <h2>📸 Step 1: Upload Image for Face Detection</h2>
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">📁</div>
+                    <h3>Click to upload or drag & drop an image</h3>
+                    <p>Supported formats: JPG, PNG, GIF</p>
+                    <input type="file" id="fileInput" accept="image/*" style="display: none;">
+                </div>
+                <div id="uploadStatus"></div>
+                <div id="faceInfo" class="hidden"></div>
+            </div>
+
+            <!-- Camera Section -->
+            <div class="section">
+                <h2>📹 Step 2: Live Camera Face Recognition</h2>
+                <div class="camera-section">
+                    <div class="camera-container">
+                        <video id="cameraVideo" autoplay muted></video>
+                        <canvas id="cameraOverlay" style="position: absolute; top: 0; left: 0; pointer-events: none;"></canvas>
+                        <canvas id="cameraCanvas" style="display: none;"></canvas>
+                    </div>
+                    <div class="camera-controls">
+                        <button id="startCamera" class="btn">Start Camera</button>
+                        <button id="stopCamera" class="btn danger" disabled>Stop Camera</button>
+                        <div id="cameraStatus"></div>
+                        <div id="recognitionResult"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let cameraStream = null;
+        let uploadedFaceEncoding = null;
+        let isComparing = false;
+        let autoCompareInterval = null;
+        let sessionActive = false;
+        let sessionResults = [];
+        const SESSION_DURATION_MS = 5000; // run for 5 seconds
+        const SAMPLE_INTERVAL_MS = 300; // sample every 300ms (~16-18 samples)
+
+        // DOM elements
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const uploadStatus = document.getElementById('uploadStatus');
+        const faceInfo = document.getElementById('faceInfo');
+        const cameraVideo = document.getElementById('cameraVideo');
+        const cameraCanvas = document.getElementById('cameraCanvas');
+        const cameraOverlay = document.getElementById('cameraOverlay');
+        const startCameraBtn = document.getElementById('startCamera');
+        const stopCameraBtn = document.getElementById('stopCamera');
+        // removed captureFrameBtn
+        const cameraStatus = document.getElementById('cameraStatus');
+        const recognitionResult = document.getElementById('recognitionResult');
+
+        // Upload area click handler
+        uploadArea.addEventListener('click', () => fileInput.click());
+
+        // Drag and drop handlers
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileUpload(files[0]);
+            }
+        });
+
+        // File input change handler
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileUpload(e.target.files[0]);
+            }
+        });
+
+        // Camera controls
+        startCameraBtn.addEventListener('click', startCamera);
+        stopCameraBtn.addEventListener('click', stopCamera);
+        // removed manual click handler
+
+        async function handleFileUpload(file) {
+            if (!file.type.startsWith('image/')) {
+                showStatus(uploadStatus, 'Please select a valid image file.', 'error');
+                return;
+            }
+
+            showStatus(uploadStatus, 'Processing image...', 'info');
+            
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                try {
+                    const response = await fetch('/upload', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ image: e.target.result })
+                    });
+
+                    const result = await response.json();
+
+                    if (result.success) {
+                        showStatus(uploadStatus, result.message, 'success');
+                        showFaceInfo(result);
+                        uploadedFaceEncoding = true; // Face encoding stored on server
+                    } else {
+                        showStatus(uploadStatus, result.error, 'error');
+                    }
+                } catch (error) {
+                    showStatus(uploadStatus, 'Error uploading image: ' + error.message, 'error');
+                }
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function showFaceInfo(result) {
+            const faceInfoDiv = document.getElementById('faceInfo');
+            
+            if (result.faces_detected === 0) {
+                faceInfoDiv.innerHTML = `
+                    <div class="detection-summary" style="background: linear-gradient(135deg, #ff6b6b 0%, #ee5a52 100%);">
+                        <h3>⚠️ No Faces Detected</h3>
+                        <p>Try uploading a clearer image with better lighting</p>
+                        <p>Make sure the face is clearly visible and not too small</p>
+                    </div>
+                `;
+                faceInfoDiv.classList.remove('hidden');
+                return;
+            }
+            
+            // Create summary
+            const summary = `
+                <div class="detection-summary">
+                    <h3>🎯 Best Face Selected!</h3>
+                    <p>Best face detected for comparison</p>
+                    <p>Click "Show Details" to view face analysis</p>
+                </div>
+                <button class="show-more-btn" onclick="toggleFaceDetails()">Show Details</button>
+                <div id="faceDetails" class="hidden">
+                    <div class="detection-results">
+                        <h3>📊 Face Analysis</h3>
+                        <div class="face-preview">
+                            ${result.faces.map((face, index) => `
+                                <div class="face-item">
+                                    <h4>Selected Face</h4>
+                                    <div id="faceImage${index}"></div>
+                                    <div class="face-stats">
+                                        <p><strong>Confidence:</strong> ${(face.confidence * 100).toFixed(1)}%</p>
+                                        <div class="confidence-bar">
+                                            <div class="confidence-fill" style="width: ${face.confidence * 100}%"></div>
+                                        </div>
+                                        <p><strong>Position:</strong> (${face.bbox[0]}, ${face.bbox[1]})</p>
+                                        <p><strong>Size:</strong> ${face.bbox[2] - face.bbox[0]} × ${face.bbox[3] - face.bbox[1]}px</p>
+                                        <p><strong>Status:</strong> Ready for camera comparison</p>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            faceInfoDiv.innerHTML = summary;
+            faceInfoDiv.classList.remove('hidden');
+            
+            // Crop and display face images
+            cropAndDisplayFaces(result.faces);
+        }
+
+        function toggleFaceDetails() {
+            const detailsDiv = document.getElementById('faceDetails');
+            const btn = document.querySelector('.show-more-btn');
+            
+            if (detailsDiv.classList.contains('hidden')) {
+                detailsDiv.classList.remove('hidden');
+                btn.textContent = 'Hide Details';
+            } else {
+                detailsDiv.classList.add('hidden');
+                btn.textContent = 'Show Details';
+            }
+        }
+
+        function cropAndDisplayFaces(faces) {
+            const file = fileInput.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    faces.forEach((face, index) => {
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+                        
+                        // Calculate crop dimensions
+                        const x = face.bbox[0];
+                        const y = face.bbox[1];
+                        const width = face.bbox[2] - face.bbox[0];
+                        const height = face.bbox[3] - face.bbox[1];
+                        
+                        // Set canvas size
+                        canvas.width = width;
+                        canvas.height = height;
+                        
+                        // Draw cropped face
+                        ctx.drawImage(img, x, y, width, height, 0, 0, width, height);
+                        
+                        // Display the cropped face
+                        const faceImageDiv = document.getElementById(`faceImage${index}`);
+                        if (faceImageDiv) {
+                            faceImageDiv.innerHTML = `<img src="${canvas.toDataURL()}" alt="Face ${index + 1}">`;
+                        }
+                    });
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function startCamera() {
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { 
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    } 
+                });
+                
+                cameraVideo.srcObject = cameraStream;
+                // Match overlay canvas to video size once metadata is loaded
+                cameraVideo.onloadedmetadata = () => {
+                    cameraOverlay.width = cameraVideo.videoWidth;
+                    cameraOverlay.height = cameraVideo.videoHeight;
+                    cameraOverlay.style.width = cameraVideo.clientWidth + 'px';
+                    cameraOverlay.style.height = cameraVideo.clientHeight + 'px';
+                };
+                startCameraBtn.disabled = true;
+                stopCameraBtn.disabled = false;
+                
+                showStatus(cameraStatus, 'Camera started successfully', 'success');
+                // Start verification session
+                startVerificationSession();
+            } catch (error) {
+                showStatus(cameraStatus, 'Error accessing camera: ' + error.message, 'error');
+            }
+        }
+
+        function stopCamera() {
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(track => track.stop());
+                cameraStream = null;
+                cameraVideo.srcObject = null;
+            }
+            
+            startCameraBtn.disabled = false;
+            stopCameraBtn.disabled = true;
+            endVerificationSession(true);
+            // Clear overlay and results
+            const ctx = cameraOverlay.getContext('2d');
+            ctx.clearRect(0, 0, cameraOverlay.width, cameraOverlay.height);
+            
+            showStatus(cameraStatus, 'Camera stopped', 'info');
+            recognitionResult.innerHTML = '';
+            const details = document.getElementById('compareDetails');
+            if (details) details.remove();
+        }
+
+        async function captureAndCompare() {
+            if (!uploadedFaceEncoding) {
+                showStatus(recognitionResult, 'Please upload an image first', 'error');
+                return;
+            }
+
+            if (isComparing) return;
+            
+            isComparing = true;
+
+            try {
+                // Capture frame from video
+                const canvas = cameraCanvas;
+                const context = canvas.getContext('2d');
+                canvas.width = cameraVideo.videoWidth;
+                canvas.height = cameraVideo.videoHeight;
+                context.drawImage(cameraVideo, 0, 0);
+
+                // Convert to base64
+                const imageData = canvas.toDataURL('image/jpeg', 0.8);
+
+                // Send to server for comparison
+                const response = await fetch('/compare', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ image: imageData })
+                });
+
+                const result = await response.json();
+
+                if (result.error) {
+                    showStatus(recognitionResult, result.error, 'error');
+                } else {
+                    displayRecognitionResult(result);
+                    drawLiveBBox(result);
+                    showCompareDetails(imageData, result);
+                    // Store sample for session aggregation
+                    sessionResults.push({ match: !!result.match, confidence: Number(result.confidence || 0) });
+                }
+            } catch (error) {
+                showStatus(recognitionResult, 'Error comparing faces: ' + error.message, 'error');
+            } finally {
+                isComparing = false;
+            }
+        }
+
+        function startVerificationSession() {
+            if (sessionActive) return;
+            sessionActive = true;
+            sessionResults = [];
+            const startTs = Date.now();
+            // Prepare interval sampler
+            if (autoCompareInterval) clearInterval(autoCompareInterval);
+            autoCompareInterval = setInterval(async () => {
+                if (!sessionActive) return;
+                // End session after duration
+                if (Date.now() - startTs >= SESSION_DURATION_MS) {
+                    endVerificationSession(false);
+                    return;
+                }
+                await captureAndCompare();
+            }, SAMPLE_INTERVAL_MS);
+        }
+
+        function endVerificationSession(forceStop) {
+            if (autoCompareInterval) {
+                clearInterval(autoCompareInterval);
+                autoCompareInterval = null;
+            }
+            if (!sessionActive) return;
+            sessionActive = false;
+            if (forceStop) return;
+
+            // Aggregate results
+            if (sessionResults.length === 0) {
+                showStatus(recognitionResult, 'No samples captured. Try again.', 'error');
+                return;
+            }
+            const matches = sessionResults.filter(r => r.match).length;
+            const avgConfidence = sessionResults.reduce((s, r) => s + r.confidence, 0) / sessionResults.length;
+            const verdict = matches > (sessionResults.length * 0.6); // >60% of samples must match
+            const ctx = cameraOverlay.getContext('2d');
+            ctx.clearRect(0, 0, cameraOverlay.width, cameraOverlay.height);
+            recognitionResult.innerHTML = `
+                <div class="status ${verdict ? 'success' : 'error'}">
+                    <h3>${verdict ? 'Verification Passed' : 'Verification Failed'}</h3>
+                    <p><strong>Samples:</strong> ${sessionResults.length}</p>
+                    <p><strong>Matches:</strong> ${matches}</p>
+                    <p><strong>Avg confidence:</strong> ${(avgConfidence * 100).toFixed(1)}%</p>
+                </div>
+            `;
+        }
+
+        function displayRecognitionResult(result) {
+            const confidence = (result.confidence * 100).toFixed(2);
+            const matchText = result.match ? 'MATCH FOUND!' : 'No match';
+            const matchClass = result.match ? 'success' : 'error';
+            
+            recognitionResult.innerHTML = `
+                <div class="status ${matchClass}">
+                    <h3>${matchText}</h3>
+                    <p><strong>Confidence:</strong> ${confidence}%</p>
+                    <div class="confidence-bar">
+                        <div class="confidence-fill" style="width: ${confidence}%"></div>
+                    </div>
+                    <p><strong>Distance:</strong> ${result.distance.toFixed(4)}</p>
+                </div>
+            `;
+        }
+
+        function drawLiveBBox(result) {
+            const ctx = cameraOverlay.getContext('2d');
+            // Clear previous drawings
+            ctx.clearRect(0, 0, cameraOverlay.width, cameraOverlay.height);
+            if (!result.bbox) return;
+            const [x1, y1, x2, y2] = result.bbox;
+            const w = x2 - x1;
+            const h = y2 - y1;
+            ctx.strokeStyle = result.match ? '#51cf66' : '#ff6b6b';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x1, y1, w, h);
+            // Label
+            ctx.fillStyle = 'rgba(0,0,0,0.6)';
+            ctx.fillRect(x1, Math.max(0, y1 - 24), 140, 22);
+            ctx.fillStyle = '#fff';
+            ctx.font = '14px Segoe UI, Tahoma, sans-serif';
+            ctx.fillText(`${result.match ? 'Match' : 'No match'} ${(result.confidence*100).toFixed(1)}%`, x1 + 6, Math.max(12, y1 - 8));
+        }
+
+        function showCompareDetails(imageData, result) {
+            // Append a details block under recognitionResult with captured image and cropped face
+            const detailsId = 'compareDetails';
+            let details = document.getElementById(detailsId);
+            if (!details) {
+                details = document.createElement('div');
+                details.id = detailsId;
+                details.className = 'detection-results';
+                recognitionResult.parentNode.appendChild(details);
+            }
+
+            // Build UI
+            const [x1, y1, x2, y2] = result.bbox || [0,0,0,0];
+            const width = Math.max(0, x2 - x1);
+            const height = Math.max(0, y2 - y1);
+
+            // Create cropped face from captured frame
+            const img = new Image();
+            img.onload = () => {
+                const cropCanvas = document.createElement('canvas');
+                const cropCtx = cropCanvas.getContext('2d');
+                cropCanvas.width = Math.max(1, width);
+                cropCanvas.height = Math.max(1, height);
+                if (width > 0 && height > 0) {
+                    cropCtx.drawImage(img, x1, y1, width, height, 0, 0, width, height);
+                }
+
+                details.innerHTML = `
+                    <h3>📸 Capture Details</h3>
+                    <div class="face-preview">
+                        <div class="face-item">
+                            <h4>Captured Frame</h4>
+                            <img src="${imageData}" alt="Captured frame" />
+                        </div>
+                        <div class="face-item">
+                            <h4>Detected Face</h4>
+                            <img src="${width>0 && height>0 ? cropCanvas.toDataURL() : imageData}" alt="Cropped face" />
+                            ${result.bbox ? `<div class="face-stats">
+                                <p><strong>Position:</strong> (${x1}, ${y1})</p>
+                                <p><strong>Size:</strong> ${width} × ${height}px</p>
+                            </div>` : '<div class="face-stats"><p>No face detected in capture.</p></div>'}
+                        </div>
+                    </div>
+                `;
+            };
+            img.src = imageData;
+        }
+
+        function showStatus(element, message, type) {
+            element.innerHTML = `<div class="status ${type}">${message}</div>`;
+        }
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', () => {
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(track => track.stop());
+            }
+        });
+    </script>
+</body>
+</html>
