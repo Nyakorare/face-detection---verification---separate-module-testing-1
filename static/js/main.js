@@ -436,6 +436,7 @@ function displayRecognitionResult(result) {
         <div class="h-2 rounded bg-gradient-to-r from-red-400 via-yellow-300 to-green-500" style="width: ${confidence}%"></div>
       </div>
       <p><strong>Distance:</strong> ${result.distance.toFixed(4)}</p>
+      ${result.match ? '<p class="mt-2 font-medium">Please hold still. Do not move.</p>' : ''}
     </div>`;
 }
 
@@ -712,6 +713,8 @@ async function startEnrollCamera() {
           disableUploadUI();
           clearInterval(enrollInterval);
           enrollInterval = null;
+          // Auto-hide enrollment camera after a successful enrollment
+          try { stopEnrollCamera(); } catch {}
         } else if (result && result.error) {
           showStatus(enrollStatus, result.error, 'error');
         }
