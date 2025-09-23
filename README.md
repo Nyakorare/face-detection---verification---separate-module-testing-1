@@ -4,8 +4,8 @@ A Python Flask web application that provides face detection using OpenCV and fac
 
 ## Features
 
-- **Face Detection**: Uses OpenCV's Haar Cascade for reliable face detection in uploaded images
-- **Face Recognition**: Compares uploaded face with live camera feed using OpenCV-based feature extraction
+- **Face Detection**: YOLOv8 face model (uploads, verification, and metrics)
+- **Face Recognition**: Compares uploaded face with live camera feed using MediaPipe detection and correlation-based matcher
 - **Real-time Processing**: Live camera feed with instant face comparison
 - **Modern UI**: Beautiful, responsive web interface with drag-and-drop file upload
 - **Confidence Scoring**: Shows confidence levels and distance metrics for face matches
@@ -25,7 +25,7 @@ A Python Flask web application that provides face detection using OpenCV and fac
    pip install -r requirements.txt
    ```
 
-3. **Note**: This application uses only OpenCV and standard Python libraries, making it easy to install and run on any system.
+3. **Note**: This application uses MediaPipe and a YOLO face model via Ultralytics. The YOLO model file `yolov8n-face.pt` will be auto-downloaded by Ultralytics if not present.
 
 ## Usage
 
@@ -51,12 +51,13 @@ A Python Flask web application that provides face detection using OpenCV and fac
 
 ## How It Works
 
-### Face Detection (MediaPipe)
-- Upload flow uses MediaPipe FaceDetection (model_selection=1, min_detection_confidence≈0.6)
-- Returns a single best face with a confidence score and bounding box [x1,y1,x2,y2]
+### Face Detection (YOLOv8)
+- Upload uses YOLOv8 face detection (Ultralytics)
+- Metrics page compares MediaPipe vs YOLOv8 on the same image
+- Detectors return one best face with confidence and bbox [x1,y1,x2,y2]
 
-### Face Verification (OpenCV Haar Cascade + correlation)
-- Live camera uses OpenCV Haar Cascade to detect a face
+### Face Verification (MediaPipe + correlation)
+- Live camera uses MediaPipe FaceDetection to find the face
 - Extracts simple grayscale-equalized features from face ROI
 - Compares uploaded vs camera features using correlation (converted to 0–1 similarity)
 - Threshold configurable (default ≈ 0.75)
@@ -70,8 +71,8 @@ A Python Flask web application that provides face detection using OpenCV and fac
 ## API Endpoints
 
 - `GET /` - Serves the main web interface
-- `POST /upload` - Uploads and processes an image for face detection (MediaPipe)
-- `POST /compare` - Compares live camera feed with uploaded face (Haar + correlation)
+- `POST /upload` - Uploads and processes an image for face detection (YOLOv8)
+- `POST /compare` - Compares live camera feed with uploaded face (MediaPipe + correlation)
 
 ## Troubleshooting
 

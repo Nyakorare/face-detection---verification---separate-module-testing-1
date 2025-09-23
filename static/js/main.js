@@ -16,6 +16,26 @@ const SCAN_CYCLE_MS = 1500;
 // Enrolled face (cropped) data URL
 let enrolledFaceCropData = null;
 
+// Cross-browser getUserMedia helper
+function getUserMediaCompat(constraints) {
+  return new Promise((resolve, reject) => {
+    try {
+      if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+        navigator.mediaDevices.getUserMedia(constraints).then(resolve).catch(reject);
+        return;
+      }
+      const legacy = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia || navigator.msGetUserMedia;
+      if (legacy) {
+        legacy.call(navigator, constraints, resolve, reject);
+        return;
+      }
+      reject(new Error('Camera API not available. Use a modern browser over https or localhost.'));
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
 function syncOverlayToVideo(videoEl, overlayEl) {
   if (!videoEl || !overlayEl) return;
   // Set canvas internal resolution to video pixel resolution
@@ -307,7 +327,7 @@ async function cropFromDataUrl(dataUrl, bbox) {
 
 async function startCamera() {
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } } });
+    cameraStream = await getUserMediaCompat({ video: { width: { ideal: 640 }, height: { ideal: 480 } } });
     cameraVideo.srcObject = cameraStream;
     cameraVideo.onloadedmetadata = () => {
     syncOverlayToVideo(cameraVideo, cameraOverlay);
@@ -664,7 +684,7 @@ let enrollInterval = null;
 
 async function startEnrollCamera() {
   try {
-    enrollStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } } });
+    enrollStream = await getUserMediaCompat({ video: { width: { ideal: 640 }, height: { ideal: 480 } } });
     enrollVideo.srcObject = enrollStream;
     enrollVideo.classList.remove('hidden');
     enrollOverlay.classList.remove('hidden');

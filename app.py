@@ -7,6 +7,41 @@ import mediapipe as mp
 import base64
 import io
 import os
+from typing import Dict
+
+# Cache YOLO model to avoid reloading on each request
+_YOLO_MODEL = None
+
+def _get_yolo_model():
+    global _YOLO_MODEL
+    if _YOLO_MODEL is not None:
+        return _YOLO_MODEL
+    try:
+        from ultralytics import YOLO
+        # Resolve model path; allow override via env var (generic YOLO)
+        # Try common good face-specific checkpoints in order if not provided
+        candidates = []
+        env_model = os.getenv('YOLO_MODEL') or os.getenv('YOLO_FACE_MODEL')
+        if env_model:
+            candidates.append(env_model)
+        # local models directory
+        candidates.append(os.path.join('models', 'yolo11n-face.pt'))
+        candidates.append(os.path.join('models', 'yolov8n-face.pt'))
+        # auto-download names
+        candidates.append('yolo11n-face.pt')
+        candidates.append('yolov8n-face.pt')
+        model_path = None
+        for cand in candidates:
+            if cand and (os.path.isfile(cand) or cand.endswith('.pt')):
+                model_path = cand
+                break
+        if model_path is None:
+            model_path = 'yolov8n-face.pt'
+        _YOLO_MODEL = YOLO(model_path)
+        return _YOLO_MODEL
+    except Exception as e:
+        print(f"Error loading YOLO model: {e}")
+        return None
 
 app = Flask(__name__)
 CORS(app)
@@ -33,88 +68,87 @@ def process_image(image_data):
     
     return image_array
 
-def detect_faces_opencv(image):
-    """Detect faces using OpenCV's Haar Cascade"""
+def detect_faces_yolo(image: np.ndarray) -> Dict[str, dict]:
+    """Detect the best face using a YOLO face model (Ultralytics).
+
+    Loads a YOLO face model (configurable) and returns the best face with
+    keys: 'score' and 'facial_area' [x1,y1,x2,y2].
+    """
     try:
-        # Convert to grayscale for face detection
-        gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
-        
-        # Load the Haar cascade for face detection
-        face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
-        
-        # Detect faces with stricter parameters to reduce false positives
-        faces = face_cascade.detectMultiScale(
-            gray, 
-            scaleFactor=1.1,   # Less sensitive scaling (higher = more strict)
-            minNeighbors=5,    # Higher threshold (more strict)
-            minSize=(50, 50),  # Larger minimum size (more strict)
-            flags=cv2.CASCADE_SCALE_IMAGE
-        )
-        
-        print(f"OpenCV detected {len(faces)} raw faces, applying confidence filtering...")
-        
-        # Find the best face (highest confidence) for one-to-one comparison
-        best_face = None
-        best_confidence = 0
-        best_face_data = None
-        
-        for i, (x, y, w, h) in enumerate(faces):
-            # Calculate confidence based on face size, position, and aspect ratio
-            face_area = w * h
-            image_area = gray.shape[0] * gray.shape[1]
-            area_ratio = face_area / image_area if image_area > 0 else 0
-            
-            # Calculate aspect ratio (faces are typically wider than tall)
-            aspect_ratio = w / h if h > 0 else 0
-            
-            # More realistic confidence calculation
-            # Base confidence starts lower and requires good conditions
-            base_confidence = 0.3  # Start lower
-            
-            # Size factor (larger faces get higher confidence)
-            size_factor = min(area_ratio * 10, 0.4)  # Max 0.4 boost for size
-            
-            # Aspect ratio factor (faces should be roughly square to slightly wide)
-            aspect_factor = 0.0
-            if 0.7 <= aspect_ratio <= 1.3:  # Good face aspect ratio
-                aspect_factor = 0.2
-            elif 0.5 <= aspect_ratio <= 1.5:  # Acceptable aspect ratio
-                aspect_factor = 0.1
-            
-            # Position factor (faces in center get slight boost)
-            center_x = gray.shape[1] / 2
-            center_y = gray.shape[0] / 2
-            face_center_x = x + w / 2
-            face_center_y = y + h / 2
-            distance_from_center = ((face_center_x - center_x) ** 2 + (face_center_y - center_y) ** 2) ** 0.5
-            max_distance = ((gray.shape[1] / 2) ** 2 + (gray.shape[0] / 2) ** 2) ** 0.5
-            position_factor = max(0, 0.1 * (1 - distance_from_center / max_distance))
-            
-            # Calculate final confidence (0.3 to 0.95 range)
-            confidence = min(base_confidence + size_factor + aspect_factor + position_factor, 0.95)
-            
-            print(f"Face {i}: confidence={confidence:.2f}, size={w}x{h}, aspect={aspect_ratio:.2f}")
-            
-            # Only consider faces with reasonable confidence
-            if confidence >= 0.6 and confidence > best_confidence:
-                best_face = i
-                best_confidence = confidence
-                best_face_data = {
-                    'score': float(confidence),
-                    'facial_area': [int(x), int(y), int(x+w), int(y+h)]
-                }
-        
-        # Only return the best face
-        face_results = {}
-        if best_face is not None:
-            face_results[f'face_0'] = best_face_data
-            print(f"Selected best face {best_face} with confidence {best_confidence:.2f}")
-        else:
-            print("No suitable face found (all faces below 60% confidence)")
-        
-        return face_results
+        model = _get_yolo_model()
+        if model is None:
+            return {}
+
+        # Inference settings tuned for faces
+        infer_imgsz = int(os.getenv('YOLO_IMGSZ', os.getenv('YOLO_FACE_IMGSZ', '640')))
+        conf_thr = float(os.getenv('YOLO_CONF', os.getenv('YOLO_FACE_CONF', '0.35')))
+        iou_thr = float(os.getenv('YOLO_IOU', os.getenv('YOLO_FACE_IOU', '0.5')))
+
+        # Run inference (Ultralytics accepts numpy arrays in RGB)
+        results = model.predict(image, imgsz=infer_imgsz, conf=conf_thr, iou=iou_thr, agnostic_nms=False, verbose=False)
+        if not results:
+            return {}
+
+        # Take first image's results
+        res = results[0]
+        boxes = getattr(res, 'boxes', None)
+        if boxes is None or len(boxes) == 0:
+            return {}
+
+        # Select best face by combined score: confidence + area + center proximity
+        h, w = image.shape[0], image.shape[1]
+        img_area = float(max(1, w * h))
+        cx_img, cy_img = w / 2.0, h / 2.0
+
+        best_metric = -1.0
+        best_score = 0.0
+        best_bbox = None
+        for b in boxes:
+            xyxy = b.xyxy.cpu().numpy()[0]
+            score = float(b.conf.cpu().numpy()[0] if getattr(b, 'conf', None) is not None else 0.0)
+            x1, y1, x2, y2 = [int(max(0, v)) for v in xyxy]
+            if x2 <= x1 or y2 <= y1:
+                continue
+            bw = x2 - x1
+            bh = y2 - y1
+            area_ratio = (bw * bh) / img_area
+            cx = x1 + bw / 2.0
+            cy = y1 + bh / 2.0
+            dist = np.hypot(cx - cx_img, cy - cy_img)
+            max_dist = np.hypot(cx_img, cy_img)
+            center_bonus = 1.0 - (dist / max_dist if max_dist > 0 else 0.0)
+            # Weighted metric: emphasize confidence, then area, then center
+            metric = (score * 0.7) + (min(area_ratio, 0.25) * 0.25) + (max(0.0, center_bonus) * 0.05)
+            if metric > best_metric:
+                best_metric = metric
+                best_score = score
+                best_bbox = [x1, y1, x2, y2]
+
+        if best_bbox is None:
+            return {}
+
+        # Optional padding around bbox to include full face context
+        pad_ratio = float(os.getenv('YOLO_PAD', os.getenv('YOLO_FACE_PAD', '0.06')))
+        if pad_ratio > 0:
+            x1, y1, x2, y2 = best_bbox
+            bw = x2 - x1
+            bh = y2 - y1
+            px = int(bw * pad_ratio)
+            py = int(bh * pad_ratio)
+            x1 = max(0, x1 - px)
+            y1 = max(0, y1 - py)
+            x2 = min(w - 1, x2 + px)
+            y2 = min(h - 1, y2 + py)
+            best_bbox = [x1, y1, x2, y2]
+
+        return {
+            'face_0': {
+                'score': float(best_score),
+                'facial_area': [int(v) for v in best_bbox]
+            }
+        }
     except Exception as e:
-        print(f"Error in OpenCV face detection: {e}")
+        print(f"Error in YOLO face detection: {e}")
         return {}
 
 def detect_faces_mediapipe(image):
@@ -278,8 +312,8 @@ def upload_image():
         # Process the uploaded image
         image = process_image(image_data)
         
-        # Detect faces using MediaPipe (upload path)
-        faces = detect_faces_mediapipe(image)
+        # Detect faces using YOLOv8 (upload path)
+        faces = detect_faces_yolo(image)
         
         if not faces:
             return jsonify({'error': 'No faces detected in uploaded image'}), 400
@@ -337,8 +371,8 @@ def compare_faces():
         # Process the camera image
         image = process_image(image_data)
         
-        # Detect faces in camera image using OpenCV Haar (verification step as requested)
-        faces = detect_faces_opencv(image)
+        # Detect faces in camera image using MediaPipe (verification uses MediaPipe)
+        faces = detect_faces_mediapipe(image)
         
         if not faces:
             return jsonify({'match': False, 'message': 'No faces detected in camera'})
@@ -385,7 +419,7 @@ def metrics_analyze_image():
 
 @app.route('/metrics/verify-images', methods=['POST'])
 def metrics_verify_images():
-    """Verification metrics using OpenCV Haar on two images and feature comparison."""
+    """Verification metrics using MediaPipe for both base and probe, then feature comparison."""
     try:
         data = request.get_json()
         base_image_data = (data or {}).get('base_image')
@@ -396,9 +430,9 @@ def metrics_verify_images():
         base_img = process_image(base_image_data)
         probe_img = process_image(probe_image_data)
 
-        # Detect with Haar
-        base_faces = detect_faces_opencv(base_img) or {}
-        probe_faces = detect_faces_opencv(probe_img) or {}
+        # Detect with MediaPipe for both base and probe
+        base_faces = detect_faces_mediapipe(base_img) or {}
+        probe_faces = detect_faces_mediapipe(probe_img) or {}
 
         base_info = {'found': False}
         probe_info = {'found': False}

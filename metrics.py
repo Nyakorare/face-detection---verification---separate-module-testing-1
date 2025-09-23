@@ -44,57 +44,37 @@ def _compute_bbox_metrics(image: np.ndarray, bbox_xyxy):
 
 
 def analyze_image_with_both_algorithms(image: np.ndarray) -> Dict[str, Any]:
-    """Run both MediaPipe and OpenCV Haar detectors and return comparable metrics."""
-    from app import detect_faces_mediapipe, detect_faces_opencv
+    """Run the configured YOLO face detector and return metrics."""
+    from app import detect_faces_yolo
 
     results: Dict[str, Any] = {}
 
-    # MediaPipe analysis
-    t0 = time.perf_counter()
-    mp_faces = detect_faces_mediapipe(image)
-    mp_time_ms = (time.perf_counter() - t0) * 1000.0
-    if mp_faces:
-        first = list(mp_faces.values())[0]
-        bbox = first.get('facial_area')
-        score = float(first.get('score', 0.0))
-        metrics = _compute_bbox_metrics(image, bbox)
-        results['mediapipe'] = {
-            'found': True,
-            'time_ms': float(mp_time_ms),
-            'score': score,
-            **metrics
-        }
-    else:
-        results['mediapipe'] = {
-            'found': False,
-            'time_ms': float(mp_time_ms)
-        }
-
-    # OpenCV Haar analysis
+    # YOLO analysis
     t1 = time.perf_counter()
-    cv_faces = detect_faces_opencv(image)
+    yolo_faces = detect_faces_yolo(image)
     cv_time_ms = (time.perf_counter() - t1) * 1000.0
-    if cv_faces:
-        first = list(cv_faces.values())[0]
+    if yolo_faces:
+        first = list(yolo_faces.values())[0]
         bbox = first.get('facial_area')
         score = float(first.get('score', 0.0))
         metrics = _compute_bbox_metrics(image, bbox)
-        results['opencv_haar'] = {
+        results['yolo'] = {
             'found': True,
             'time_ms': float(cv_time_ms),
             'score': score,
             **metrics
         }
     else:
-        results['opencv_haar'] = {
+        results['yolo'] = {
             'found': False,
             'time_ms': float(cv_time_ms)
         }
 
     # Simple comparison helpers
-    results['comparison'] = {
-        'faster': 'mediapipe' if results['mediapipe']['time_ms'] <= results['opencv_haar']['time_ms'] else 'opencv_haar',
-        'both_found_face': bool(results['mediapipe'].get('found') and results['opencv_haar'].get('found'))
+    # Single-detector summary
+    results['summary'] = {
+        'detector': 'yolo',
+        'found': results['yolo'].get('found', False)
     }
 
     return results
