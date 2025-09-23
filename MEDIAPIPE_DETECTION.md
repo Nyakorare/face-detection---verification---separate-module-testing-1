@@ -43,8 +43,3 @@ This document explains how enrollment face detection works in the app, using Goo
 
 - Not designed for anti‑spoofing (presentation attack detection); consider adding liveness checks (blink, head pose, depth/IR) if needed.
 - Glasses/masks can reduce keypoint stability and template quality.
-
-## References
-
-- MediaPipe Face Detection: https://developers.google.com/mediapipe/solutions/vision/face_detection
-- Keypoints schema (relative landmarks) described in the above documentation.

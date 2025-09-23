@@ -57,8 +57,3 @@ The client draws a centered circular guide over the video. We only attempt verif
 
 - Haar may struggle with extreme poses or occlusions; guide overlay helps consistency.
 - No anti‑spoofing. Add liveness checks for higher security requirements.
-
-## References
-
-- OpenCV Object Detection using Haar Cascades: https://docs.opencv.org/4.x/db/d28/tutorial_cascade_classifier.html
-- Viola–Jones paper (2001): Rapid Object Detection using a Boosted Cascade of Simple Features.
