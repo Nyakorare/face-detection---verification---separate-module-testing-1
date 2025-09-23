@@ -7,90 +7,151 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .img-fluid { max-width: 100%; height: auto; }
     </style>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script>
       document.addEventListener('DOMContentLoaded', () => {
+        const drop = document.getElementById('drop');
         const fileInput = document.getElementById('img');
         const runBtn = document.getElementById('run');
         const preview = document.getElementById('preview');
         const resultsDiv = document.getElementById('results');
+        const regionMetrics = document.getElementById('regionMetrics');
         const mpTime = document.getElementById('mpTime');
         const cvTime = document.getElementById('cvTime');
         const mpScore = document.getElementById('mpScore');
         const cvScore = document.getElementById('cvScore');
         const status = document.getElementById('status');
+        const mpFound = document.getElementById('mpFound');
+        const cvFound = document.getElementById('cvFound');
+        const filename = document.getElementById('filename');
+        const modeDetect = document.getElementById('modeDetect');
+        const modeVerify = document.getElementById('modeVerify');
+        const detectLayout = document.getElementById('detectLayout');
+        const verifyLayout = document.getElementById('verifyLayout');
+        const verifyResults = document.getElementById('verifyResults');
+        // verification inputs
+        const dropBase = document.getElementById('dropBase');
+        const dropProbe = document.getElementById('dropProbe');
+        const imgBase = document.getElementById('imgBase');
+        const imgProbe = document.getElementById('imgProbe');
+        const filenameBase = document.getElementById('filenameBase');
+        const filenameProbe = document.getElementById('filenameProbe');
+        const previewBase = document.getElementById('previewBase');
+        const previewProbe = document.getElementById('previewProbe');
+        const overlayBase = document.getElementById('overlayBase');
+        const overlayProbe = document.getElementById('overlayProbe');
+        // verification result fields
+        const baseFound = document.getElementById('baseFound');
+        const baseScore = document.getElementById('baseScore');
+        const probeFound = document.getElementById('probeFound');
+        const probeScore = document.getElementById('probeScore');
+        const matchEl = document.getElementById('match');
+        const similarityEl = document.getElementById('similarity');
+        const distanceEl = document.getElementById('distance');
 
         let barChart = null;
 
-        runBtn.addEventListener('click', async () => {
-          if (!fileInput.files || fileInput.files.length === 0) {
-            status.textContent = 'Please choose an image.';
-            return;
+        // Mode toggle
+        let mode = 'detect';
+        function setMode(newMode) {
+          mode = newMode;
+          if (mode === 'detect') {
+            detectLayout.classList.remove('hidden');
+            regionMetrics.classList.remove('hidden');
+            verifyLayout.classList.add('hidden');
+            verifyResults.classList.add('hidden');
+            modeDetect.classList.add('bg-white'); modeDetect.classList.remove('bg-gray-100');
+            modeVerify.classList.add('bg-gray-100'); modeVerify.classList.remove('bg-white');
+          } else {
+            detectLayout.classList.add('hidden');
+            regionMetrics.classList.add('hidden');
+            verifyLayout.classList.remove('hidden');
+            verifyResults.classList.remove('hidden');
+            modeDetect.classList.add('bg-gray-100'); modeDetect.classList.remove('bg-white');
+            modeVerify.classList.add('bg-white'); modeVerify.classList.remove('bg-gray-100');
           }
-          status.textContent = 'Processing...';
-          const file = fileInput.files[0];
-          const reader = new FileReader();
-          reader.onload = async (e) => {
-            preview.src = e.target.result;
+        }
+        modeDetect.addEventListener('click', () => setMode('detect'));
+        modeVerify.addEventListener('click', () => setMode('verify'));
+
+        // Drag & drop
+        drop.addEventListener('click', () => fileInput.click());
+        drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('border-indigo-500','bg-indigo-50'); });
+        drop.addEventListener('dragleave', () => { drop.classList.remove('border-indigo-500','bg-indigo-50'); });
+        drop.addEventListener('drop', (e) => {
+          e.preventDefault(); drop.classList.remove('border-indigo-500','bg-indigo-50');
+          if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+            fileInput.files = e.dataTransfer.files; filename.textContent = e.dataTransfer.files[0].name;
+          }
+        });
+
+        fileInput.addEventListener('change', () => {
+          if (fileInput.files && fileInput.files[0]) { filename.textContent = fileInput.files[0].name; }
+        });
+
+        runBtn.addEventListener('click', async () => {
+          if (mode === 'detect') {
+            if (!fileInput.files || fileInput.files.length === 0) { status.textContent = 'Please choose an image.'; return; }
+            status.textContent = 'Processing...';
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+              preview.src = e.target.result;
+              try {
+                const resp = await fetch('/metrics/analyze-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: e.target.result }) });
+                const data = await resp.json();
+                if (data.error) throw new Error(data.error);
+                status.textContent = '';
+                resultsDiv.classList.remove('hidden');
+                verifyResults.classList.add('hidden');
+                regionMetrics.classList.remove('hidden');
+                const mp = data.mediapipe || {}; const cv = data.opencv_haar || {};
+                mpFound.textContent = mp.found ? 'Found face' : 'No face';
+                mpFound.className = 'inline-flex items-center px-2 py-1 rounded-full text-xs ' + (mp.found ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700');
+                cvFound.textContent = cv.found ? 'Found face' : 'No face';
+                cvFound.className = 'inline-flex items-center px-2 py-1 rounded-full text-xs ' + (cv.found ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700');
+                mpTime.textContent = (mp.time_ms || 0).toFixed(1) + ' ms';
+                cvTime.textContent = (cv.time_ms || 0).toFixed(1) + ' ms';
+                mpScore.textContent = mp.found ? ((mp.score || 0) * 100).toFixed(1) + '%' : '—';
+                cvScore.textContent = cv.found ? ((cv.score || 0) * 100).toFixed(1) + '%' : '—';
+                const labels = ['Area %', 'Center Dist (↓)', 'Aspect Ratio'];
+                const mpVals = [ (mp.area_ratio || 0) * 100, (mp.center_distance_norm || 0) * 100, (mp.aspect_ratio || 0) ];
+                const cvVals = [ (cv.area_ratio || 0) * 100, (cv.center_distance_norm || 0) * 100, (cv.aspect_ratio || 0) ];
+                const ctx = document.getElementById('bar').getContext('2d');
+                if (barChart) { barChart.destroy(); }
+                barChart = new Chart(ctx, { type: 'bar', data: { labels, datasets: [ { label: 'MediaPipe', data: mpVals, backgroundColor: 'rgba(99,102,241,0.7)' }, { label: 'OpenCV Haar', data: cvVals, backgroundColor: 'rgba(239,68,68,0.7)' } ] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' } }, scales: { y: { beginAtZero: true } } } });
+                drawBBoxes(e.target.result, mp.bbox, cv.bbox);
+              } catch (err) { status.textContent = 'Error: ' + err.message; }
+            };
+            reader.readAsDataURL(file);
+          } else {
+            // verification
+            if (!imgBase.files || imgBase.files.length === 0 || !imgProbe.files || imgProbe.files.length === 0) { status.textContent = 'Please choose both base and probe images.'; return; }
+            status.textContent = 'Verifying...';
+            const readAsDataURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
             try {
-              const resp = await fetch('/metrics/analyze-image', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: e.target.result })
-              });
+              const [baseData, probeData] = await Promise.all([ readAsDataURL(imgBase.files[0]), readAsDataURL(imgProbe.files[0]) ]);
+              previewBase.src = baseData; previewProbe.src = probeData;
+              const resp = await fetch('/metrics/verify-images', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base_image: baseData, probe_image: probeData }) });
               const data = await resp.json();
               if (data.error) throw new Error(data.error);
               status.textContent = '';
               resultsDiv.classList.remove('hidden');
-              const mp = data.mediapipe || {}; const cv = data.opencv_haar || {};
-              mpTime.textContent = (mp.time_ms || 0).toFixed(1) + ' ms';
-              cvTime.textContent = (cv.time_ms || 0).toFixed(1) + ' ms';
-              mpScore.textContent = mp.found ? ((mp.score || 0) * 100).toFixed(1) + '%' : '—';
-              cvScore.textContent = cv.found ? ((cv.score || 0) * 100).toFixed(1) + '%' : '—';
-
-              const labels = ['Area %', 'Center Dist (↓)', 'Aspect Ratio'];
-              const mpVals = [
-                (mp.area_ratio || 0) * 100,
-                (mp.center_distance_norm || 0) * 100,
-                (mp.aspect_ratio || 0)
-              ];
-              const cvVals = [
-                (cv.area_ratio || 0) * 100,
-                (cv.center_distance_norm || 0) * 100,
-                (cv.aspect_ratio || 0)
-              ];
-
-              const ctx = document.getElementById('bar').getContext('2d');
-              if (barChart) { barChart.destroy(); }
-              barChart = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                  labels,
-                  datasets: [
-                    { label: 'MediaPipe', data: mpVals, backgroundColor: 'rgba(99,102,241,0.6)' },
-                    { label: 'OpenCV Haar', data: cvVals, backgroundColor: 'rgba(239,68,68,0.6)' }
-                  ]
-                },
-                options: {
-                  responsive: true,
-                  plugins: {
-                    legend: { position: 'top' }
-                  },
-                  scales: {
-                    y: { beginAtZero: true }
-                  }
-                }
-              });
-
-              // Draw bboxes overlay
-              drawBBoxes(e.target.result, mp.bbox, cv.bbox);
-            } catch (err) {
-              status.textContent = 'Error: ' + err.message;
-            }
-          };
-          reader.readAsDataURL(file);
+              verifyResults.classList.remove('hidden');
+              regionMetrics.classList.add('hidden');
+              baseFound.textContent = data.base && data.base.found ? 'Found face' : 'No face';
+              baseScore.textContent = data.base && data.base.found ? ((data.base.score || 0) * 100).toFixed(1) + '%' : '—';
+              probeFound.textContent = data.probe && data.probe.found ? 'Found face' : 'No face';
+              probeScore.textContent = data.probe && data.probe.found ? ((data.probe.score || 0) * 100).toFixed(1) + '%' : '—';
+              matchEl.textContent = data.match ? 'Yes' : 'No';
+              similarityEl.textContent = ((data.similarity || 0) * 100).toFixed(1) + '%';
+              distanceEl.textContent = (data.distance || 0).toFixed(4);
+              drawToCanvas(baseData, overlayBase, data.base && data.base.bbox);
+              drawToCanvas(probeData, overlayProbe, data.probe && data.probe.bbox);
+            } catch (err) { status.textContent = 'Error: ' + err.message; }
+          }
         });
 
         function drawBBoxes(dataUrl, mpB, cvB) {
@@ -98,68 +159,188 @@
           const ctx = canvas.getContext('2d');
           const img = new Image();
           img.onload = () => {
-            canvas.width = img.width; canvas.height = img.height;
-            ctx.drawImage(img, 0, 0);
-            if (mpB && mpB.length === 4) {
-              ctx.strokeStyle = '#6366f1'; ctx.lineWidth = 3;
-              ctx.strokeRect(mpB[0], mpB[1], mpB[2]-mpB[0], mpB[3]-mpB[1]);
-              ctx.fillStyle = 'rgba(99,102,241,0.15)';
-              ctx.fillRect(mpB[0], mpB[1], mpB[2]-mpB[0], mpB[3]-mpB[1]);
-            }
-            if (cvB && cvB.length === 4) {
-              ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3;
-              ctx.strokeRect(cvB[0], cvB[1], cvB[2]-cvB[0], cvB[3]-cvB[1]);
-              ctx.fillStyle = 'rgba(239,68,68,0.15)';
-              ctx.fillRect(cvB[0], cvB[1], cvB[2]-cvB[0], cvB[3]-cvB[1]);
+            // Fit canvas to container width responsively
+            const maxW = canvas.parentElement.clientWidth;
+            const scale = Math.min(1, maxW / img.width);
+            const w = Math.floor(img.width * scale);
+            const h = Math.floor(img.height * scale);
+            canvas.width = w; canvas.height = h;
+            ctx.drawImage(img, 0, 0, w, h);
+            const drawRect = (b, color, fill) => {
+              if (!b || b.length !== 4) return;
+              const x = Math.floor(b[0] * scale), y = Math.floor(b[1] * scale);
+              const rw = Math.floor((b[2]-b[0]) * scale), rh = Math.floor((b[3]-b[1]) * scale);
+              ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.strokeRect(x, y, rw, rh);
+              ctx.fillStyle = fill; ctx.fillRect(x, y, rw, rh);
+            };
+            drawRect(mpB, '#6366f1', 'rgba(99,102,241,0.15)');
+            drawRect(cvB, '#ef4444', 'rgba(239,68,68,0.15)');
+          };
+          img.src = dataUrl;
+        }
+
+        function wireDrop(zone, input, labelEl) {
+          zone.addEventListener('click', () => input.click());
+          zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('border-indigo-500','bg-indigo-50'); });
+          zone.addEventListener('dragleave', () => { zone.classList.remove('border-indigo-500','bg-indigo-50'); });
+          zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('border-indigo-500','bg-indigo-50'); if (e.dataTransfer.files && e.dataTransfer.files[0]) { input.files = e.dataTransfer.files; if (labelEl) labelEl.textContent = e.dataTransfer.files[0].name; } });
+          input.addEventListener('change', () => { if (input.files && input.files[0] && labelEl) labelEl.textContent = input.files[0].name; });
+        }
+
+        function drawToCanvas(dataUrl, canvas, bbox) {
+          const ctx = canvas.getContext('2d');
+          const img = new Image();
+          img.onload = () => {
+            const maxW = canvas.parentElement.clientWidth;
+            const scale = Math.min(1, maxW / img.width);
+            const w = Math.floor(img.width * scale);
+            const h = Math.floor(img.height * scale);
+            canvas.width = w; canvas.height = h;
+            ctx.drawImage(img, 0, 0, w, h);
+            if (bbox && bbox.length === 4) {
+              const x = Math.floor(bbox[0] * scale), y = Math.floor(bbox[1] * scale);
+              const rw = Math.floor((bbox[2]-bbox[0]) * scale), rh = Math.floor((bbox[3]-bbox[1]) * scale);
+              ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.strokeRect(x, y, rw, rh);
             }
           };
           img.src = dataUrl;
         }
+
+        // Wire verification drops
+        wireDrop(dropBase, imgBase, filenameBase);
+        wireDrop(dropProbe, imgProbe, filenameProbe);
       });
     </script>
 </head>
 <body class="min-h-screen bg-gradient-to-br from-indigo-400 to-purple-600 p-5">
-  <div class="max-w-6xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden">
-    <div class="bg-gradient-to-br from-indigo-500 to-purple-600 text-white p-6 text-center">
-      <h1 class="text-2xl font-semibold">📊 Algorithm Metrics: MediaPipe vs OpenCV Haar</h1>
-      <p class="opacity-90">Upload an image to compare detections and timing.</p>
-      <p class="mt-1 text-sm">Go back to <a class="underline" href="/">main app</a>.</p>
-    </div>
-    <div class="p-6 space-y-6">
-      <div class="bg-gray-50 rounded-xl p-4 border">
-        <div class="flex flex-col md:flex-row md:items-center gap-4">
-          <input id="img" type="file" accept="image/*" class="border rounded p-2 bg-white" />
-          <button id="run" class="px-5 py-2 rounded-full bg-indigo-600 text-white">Analyze</button>
-          <span id="status" class="text-sm text-gray-600"></span>
+  <div class="max-w-7xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden">
+    <div class="bg-gradient-to-br from-indigo-500 to-purple-600 text-white p-6">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-2xl md:text-3xl font-semibold">📊 Algorithm Metrics</h1>
+          <p class="opacity-90 text-sm md:text-base">MediaPipe vs OpenCV Haar — per-image comparison</p>
         </div>
-        <div class="mt-4 grid md:grid-cols-2 gap-4">
+        <a href="/" class="inline-flex items-center px-3 py-2 bg-white/10 hover:bg-white/20 rounded-lg text-white text-sm">← Back</a>
+      </div>
+    </div>
+
+    <div class="p-6 md:p-8 space-y-6">
+      <div class="bg-gray-50 rounded-xl p-5 md:p-6 border">
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+          <span class="text-sm text-gray-600">Mode:</span>
+          <div class="inline-flex rounded-lg overflow-hidden border">
+            <button id="modeDetect" class="px-3 py-1 bg-white text-gray-800 hover:bg-gray-100">Detection</button>
+            <button id="modeVerify" class="px-3 py-1 bg-gray-100 text-gray-800">Verification</button>
+          </div>
+        </div>
+        <div id="drop" class="w-full border-2 border-dashed border-gray-300 rounded-xl p-8 text-center bg-white hover:border-indigo-400 hover:bg-indigo-50 cursor-pointer transition">
+          <div class="text-5xl text-indigo-500 mb-2">📁</div>
+          <h3 class="text-lg font-medium mb-1">Click to choose or drag & drop an image</h3>
+          <p class="text-gray-500">JPG, PNG supported</p>
+          <input id="img" type="file" accept="image/*" class="hidden" />
+          <p id="filename" class="mt-2 text-sm text-gray-600"></p>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-3 mt-4">
+          <button id="run" class="px-5 py-2 rounded-full bg-indigo-600 text-white hover:bg-indigo-700 transition">Analyze</button>
+          <span id="status" class="text-sm text-gray-600 self-center"></span>
+        </div>
+
+        <div id="detectLayout" class="mt-6 grid md:grid-cols-2 gap-5">
           <div>
-            <img id="preview" class="rounded shadow max-h-80" alt="preview" />
+            <img id="preview" class="rounded shadow img-fluid" alt="preview" />
           </div>
           <div>
-            <canvas id="overlay" class="rounded shadow"></canvas>
+            <canvas id="overlay" class="rounded shadow w-full"></canvas>
+          </div>
+        </div>
+
+        <div id="verifyLayout" class="mt-6 grid md:grid-cols-2 gap-5 hidden">
+          <div class="space-y-3">
+            <div class="text-sm text-gray-700 font-medium">Base Image</div>
+            <div id="dropBase" class="w-full border-2 border-dashed border-gray-300 rounded-xl p-5 text-center bg-white hover:border-indigo-400 hover:bg-indigo-50 cursor-pointer transition">
+              <div class="text-3xl text-indigo-500 mb-2">🖼️</div>
+              <p class="text-gray-500">Click or drop base image</p>
+              <input id="imgBase" type="file" accept="image/*" class="hidden" />
+              <p id="filenameBase" class="mt-2 text-xs text-gray-600"></p>
+            </div>
+            <img id="previewBase" class="rounded shadow img-fluid" alt="base" />
+            <canvas id="overlayBase" class="rounded shadow w-full"></canvas>
+          </div>
+          <div class="space-y-3">
+            <div class="text-sm text-gray-700 font-medium">Probe Image</div>
+            <div id="dropProbe" class="w-full border-2 border-dashed border-gray-300 rounded-xl p-5 text-center bg-white hover:border-indigo-400 hover:bg-indigo-50 cursor-pointer transition">
+              <div class="text-3xl text-indigo-500 mb-2">🖼️</div>
+              <p class="text-gray-500">Click or drop probe image</p>
+              <input id="imgProbe" type="file" accept="image/*" class="hidden" />
+              <p id="filenameProbe" class="mt-2 text-xs text-gray-600"></p>
+            </div>
+            <img id="previewProbe" class="rounded shadow img-fluid" alt="probe" />
+            <canvas id="overlayProbe" class="rounded shadow w-full"></canvas>
           </div>
         </div>
       </div>
 
-      <div id="results" class="hidden bg-gray-50 rounded-xl p-4 border">
-        <h2 class="text-lg font-semibold mb-2">Results</h2>
-        <div class="grid md:grid-cols-2 gap-4">
+      <div id="results" class="hidden bg-gray-50 rounded-xl p-5 md:p-6 border">
+        <h2 class="text-lg font-semibold mb-3">Results</h2>
+        <div class="grid lg:grid-cols-3 gap-4">
           <div class="bg-white rounded p-4 border">
-            <h3 class="font-medium mb-2">Timing</h3>
-            <p>MediaPipe: <span id="mpTime">-</span></p>
-            <p>OpenCV Haar: <span id="cvTime">-</span></p>
+            <div class="flex items-start justify-between">
+              <h3 class="font-medium">MediaPipe</h3>
+              <span id="mpFound" class="inline-flex items-center px-2 py-1 rounded-full text-xs">—</span>
+            </div>
+            <div class="mt-2 text-sm text-gray-700 space-y-1">
+              <p>Time: <span id="mpTime">-</span></p>
+              <p>Score: <span id="mpScore">-</span></p>
+            </div>
           </div>
           <div class="bg-white rounded p-4 border">
-            <h3 class="font-medium mb-2">Scores</h3>
-            <p>MediaPipe score: <span id="mpScore">-</span></p>
-            <p>OpenCV Haar score: <span id="cvScore">-</span></p>
+            <div class="flex items-start justify-between">
+              <h3 class="font-medium">OpenCV Haar</h3>
+              <span id="cvFound" class="inline-flex items-center px-2 py-1 rounded-full text-xs">—</span>
+            </div>
+            <div class="mt-2 text-sm text-gray-700 space-y-1">
+              <p>Time: <span id="cvTime">-</span></p>
+              <p>Score: <span id="cvScore">-</span></p>
+            </div>
+          </div>
+          <div class="bg-white rounded p-4 border lg:col-span-1">
+            <h3 class="font-medium mb-2">Notes</h3>
+            <ul class="text-sm text-gray-600 list-disc ml-5 space-y-1">
+              <li>Scores: detector confidence if available.</li>
+              <li>Timing: server-side measurement per algorithm.</li>
+              <li>Overlays: purple = MediaPipe, red = OpenCV Haar.</li>
+            </ul>
           </div>
         </div>
-        <div class="mt-4 bg-white rounded p-4 border">
+
+        <div id="regionMetrics" class="mt-5 bg-white rounded p-4 border">
           <h3 class="font-medium mb-2">Region Metrics</h3>
-          <canvas id="bar" height="140"></canvas>
+          <div class="h-64 md:h-80">
+            <canvas id="bar" class="w-full h-full"></canvas>
+          </div>
           <p class="text-xs text-gray-500 mt-2">Area % = face area / image area × 100. Center Dist (↓) = normalized distance of face center to image center (lower is more centered). Aspect Ratio = width/height.</p>
+        </div>
+
+        <div id="verifyResults" class="hidden mt-5 bg-white rounded p-4 border">
+          <h3 class="font-medium mb-2">Verification</h3>
+          <div class="grid sm:grid-cols-3 gap-4 text-sm text-gray-700">
+            <div>
+              <h4 class="font-medium">Base</h4>
+              <p>Status: <span id="baseFound">—</span></p>
+              <p>Score: <span id="baseScore">—</span></p>
+            </div>
+            <div>
+              <h4 class="font-medium">Probe</h4>
+              <p>Status: <span id="probeFound">—</span></p>
+              <p>Score: <span id="probeScore">—</span></p>
+            </div>
+            <div>
+              <h4 class="font-medium">Comparison</h4>
+              <p>Match: <span id="match">—</span></p>
+              <p>Similarity: <span id="similarity">—</span></p>
+              <p>Distance: <span id="distance">—</span></p>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -383,5 +383,66 @@ def metrics_analyze_image():
     except Exception as e:
         return jsonify({'error': f'Error analyzing image: {str(e)}'}), 500
 
+@app.route('/metrics/verify-images', methods=['POST'])
+def metrics_verify_images():
+    """Verification metrics using OpenCV Haar on two images and feature comparison."""
+    try:
+        data = request.get_json()
+        base_image_data = (data or {}).get('base_image')
+        probe_image_data = (data or {}).get('probe_image')
+        if not base_image_data or not probe_image_data:
+            return jsonify({'error': 'Both base_image and probe_image are required'}), 400
+
+        base_img = process_image(base_image_data)
+        probe_img = process_image(probe_image_data)
+
+        # Detect with Haar
+        base_faces = detect_faces_opencv(base_img) or {}
+        probe_faces = detect_faces_opencv(probe_img) or {}
+
+        base_info = {'found': False}
+        probe_info = {'found': False}
+        is_match = False
+        similarity = 0.0
+        distance = 1.0
+
+        if base_faces:
+            bf = list(base_faces.values())[0]
+            x1, y1, x2, y2 = bf['facial_area']
+            base_feat = extract_face_features(base_img, (x1, y1, x2 - x1, y2 - y1))
+            base_info = {
+                'found': True,
+                'bbox': [int(x1), int(y1), int(x2), int(y2)],
+                'score': float(bf.get('score', 0.0))
+            }
+        else:
+            base_feat = None
+
+        if probe_faces:
+            pf = list(probe_faces.values())[0]
+            x1, y1, x2, y2 = pf['facial_area']
+            probe_feat = extract_face_features(probe_img, (x1, y1, x2 - x1, y2 - y1))
+            probe_info = {
+                'found': True,
+                'bbox': [int(x1), int(y1), int(x2), int(y2)],
+                'score': float(pf.get('score', 0.0))
+            }
+        else:
+            probe_feat = None
+
+        if base_feat is not None and probe_feat is not None:
+            is_match, similarity = compare_face_features(base_feat, probe_feat)
+            distance = float(1.0 - float(similarity))
+
+        return jsonify({
+            'base': base_info,
+            'probe': probe_info,
+            'match': bool(is_match),
+            'similarity': float(similarity),
+            'distance': float(distance)
+        })
+    except Exception as e:
+        return jsonify({'error': f'Error verifying images: {str(e)}'}), 500
+
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)
