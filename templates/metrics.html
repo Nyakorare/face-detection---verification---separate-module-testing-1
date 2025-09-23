@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Algorithm Metrics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        const fileInput = document.getElementById('img');
+        const runBtn = document.getElementById('run');
+        const preview = document.getElementById('preview');
+        const resultsDiv = document.getElementById('results');
+        const mpTime = document.getElementById('mpTime');
+        const cvTime = document.getElementById('cvTime');
+        const mpScore = document.getElementById('mpScore');
+        const cvScore = document.getElementById('cvScore');
+        const status = document.getElementById('status');
+
+        let barChart = null;
+
+        runBtn.addEventListener('click', async () => {
+          if (!fileInput.files || fileInput.files.length === 0) {
+            status.textContent = 'Please choose an image.';
+            return;
+          }
+          status.textContent = 'Processing...';
+          const file = fileInput.files[0];
+          const reader = new FileReader();
+          reader.onload = async (e) => {
+            preview.src = e.target.result;
+            try {
+              const resp = await fetch('/metrics/analyze-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: e.target.result })
+              });
+              const data = await resp.json();
+              if (data.error) throw new Error(data.error);
+              status.textContent = '';
+              resultsDiv.classList.remove('hidden');
+              const mp = data.mediapipe || {}; const cv = data.opencv_haar || {};
+              mpTime.textContent = (mp.time_ms || 0).toFixed(1) + ' ms';
+              cvTime.textContent = (cv.time_ms || 0).toFixed(1) + ' ms';
+              mpScore.textContent = mp.found ? ((mp.score || 0) * 100).toFixed(1) + '%' : '—';
+              cvScore.textContent = cv.found ? ((cv.score || 0) * 100).toFixed(1) + '%' : '—';
+
+              const labels = ['Area %', 'Center Dist (↓)', 'Aspect Ratio'];
+              const mpVals = [
+                (mp.area_ratio || 0) * 100,
+                (mp.center_distance_norm || 0) * 100,
+                (mp.aspect_ratio || 0)
+              ];
+              const cvVals = [
+                (cv.area_ratio || 0) * 100,
+                (cv.center_distance_norm || 0) * 100,
+                (cv.aspect_ratio || 0)
+              ];
+
+              const ctx = document.getElementById('bar').getContext('2d');
+              if (barChart) { barChart.destroy(); }
+              barChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                  labels,
+                  datasets: [
+                    { label: 'MediaPipe', data: mpVals, backgroundColor: 'rgba(99,102,241,0.6)' },
+                    { label: 'OpenCV Haar', data: cvVals, backgroundColor: 'rgba(239,68,68,0.6)' }
+                  ]
+                },
+                options: {
+                  responsive: true,
+                  plugins: {
+                    legend: { position: 'top' }
+                  },
+                  scales: {
+                    y: { beginAtZero: true }
+                  }
+                }
+              });
+
+              // Draw bboxes overlay
+              drawBBoxes(e.target.result, mp.bbox, cv.bbox);
+            } catch (err) {
+              status.textContent = 'Error: ' + err.message;
+            }
+          };
+          reader.readAsDataURL(file);
+        });
+
+        function drawBBoxes(dataUrl, mpB, cvB) {
+          const canvas = document.getElementById('overlay');
+          const ctx = canvas.getContext('2d');
+          const img = new Image();
+          img.onload = () => {
+            canvas.width = img.width; canvas.height = img.height;
+            ctx.drawImage(img, 0, 0);
+            if (mpB && mpB.length === 4) {
+              ctx.strokeStyle = '#6366f1'; ctx.lineWidth = 3;
+              ctx.strokeRect(mpB[0], mpB[1], mpB[2]-mpB[0], mpB[3]-mpB[1]);
+              ctx.fillStyle = 'rgba(99,102,241,0.15)';
+              ctx.fillRect(mpB[0], mpB[1], mpB[2]-mpB[0], mpB[3]-mpB[1]);
+            }
+            if (cvB && cvB.length === 4) {
+              ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3;
+              ctx.strokeRect(cvB[0], cvB[1], cvB[2]-cvB[0], cvB[3]-cvB[1]);
+              ctx.fillStyle = 'rgba(239,68,68,0.15)';
+              ctx.fillRect(cvB[0], cvB[1], cvB[2]-cvB[0], cvB[3]-cvB[1]);
+            }
+          };
+          img.src = dataUrl;
+        }
+      });
+    </script>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-indigo-400 to-purple-600 p-5">
+  <div class="max-w-6xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden">
+    <div class="bg-gradient-to-br from-indigo-500 to-purple-600 text-white p-6 text-center">
+      <h1 class="text-2xl font-semibold">📊 Algorithm Metrics: MediaPipe vs OpenCV Haar</h1>
+      <p class="opacity-90">Upload an image to compare detections and timing.</p>
+      <p class="mt-1 text-sm">Go back to <a class="underline" href="/">main app</a>.</p>
+    </div>
+    <div class="p-6 space-y-6">
+      <div class="bg-gray-50 rounded-xl p-4 border">
+        <div class="flex flex-col md:flex-row md:items-center gap-4">
+          <input id="img" type="file" accept="image/*" class="border rounded p-2 bg-white" />
+          <button id="run" class="px-5 py-2 rounded-full bg-indigo-600 text-white">Analyze</button>
+          <span id="status" class="text-sm text-gray-600"></span>
+        </div>
+        <div class="mt-4 grid md:grid-cols-2 gap-4">
+          <div>
+            <img id="preview" class="rounded shadow max-h-80" alt="preview" />
+          </div>
+          <div>
+            <canvas id="overlay" class="rounded shadow"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div id="results" class="hidden bg-gray-50 rounded-xl p-4 border">
+        <h2 class="text-lg font-semibold mb-2">Results</h2>
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="bg-white rounded p-4 border">
+            <h3 class="font-medium mb-2">Timing</h3>
+            <p>MediaPipe: <span id="mpTime">-</span></p>
+            <p>OpenCV Haar: <span id="cvTime">-</span></p>
+          </div>
+          <div class="bg-white rounded p-4 border">
+            <h3 class="font-medium mb-2">Scores</h3>
+            <p>MediaPipe score: <span id="mpScore">-</span></p>
+            <p>OpenCV Haar score: <span id="cvScore">-</span></p>
+          </div>
+        </div>
+        <div class="mt-4 bg-white rounded p-4 border">
+          <h3 class="font-medium mb-2">Region Metrics</h3>
+          <canvas id="bar" height="140"></canvas>
+          <p class="text-xs text-gray-500 mt-2">Area % = face area / image area × 100. Center Dist (↓) = normalized distance of face center to image center (lower is more centered). Aspect Ratio = width/height.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+
+

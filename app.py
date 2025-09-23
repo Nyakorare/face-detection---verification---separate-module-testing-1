@@ -260,6 +260,10 @@ def compare_face_features(features1, features2, threshold=0.75):
 def index():
     return render_template('index.html')
 
+@app.route('/metrics')
+def metrics_page():
+    return render_template('metrics.html')
+
 @app.route('/upload', methods=['POST'])
 def upload_image():
     global uploaded_face_features
@@ -363,6 +367,21 @@ def compare_faces():
         
     except Exception as e:
         return jsonify({'error': f'Error comparing faces: {str(e)}'}), 500
+
+@app.route('/metrics/analyze-image', methods=['POST'])
+def metrics_analyze_image():
+    try:
+        data = request.get_json()
+        image_data = data.get('image') if data else None
+        if not image_data:
+            return jsonify({'error': 'No image data provided'}), 400
+        image = process_image(image_data)
+        # Lazy import to avoid circulars
+        from metrics import analyze_image_with_both_algorithms
+        results = analyze_image_with_both_algorithms(image)
+        return jsonify(results)
+    except Exception as e:
+        return jsonify({'error': f'Error analyzing image: {str(e)}'}), 500
 
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)
