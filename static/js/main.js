@@ -4,9 +4,12 @@ let isComparing = false;
 let autoCompareInterval = null;
 let sessionActive = false;
 let sessionResults = [];
-// Slow down verification to improve stability of scanning and comparison
-const SESSION_DURATION_MS = 12000; // 12 seconds total session time
+// Verification sampling interval; continue until user stops
 const SAMPLE_INTERVAL_MS = 900;    // capture roughly once per second
+// Auto-stop criteria
+const AUTO_MIN_SAMPLES = 6;
+const AUTO_MATCH_THRESHOLD = 0.75;     // stop early if >= 75% matches
+const AUTO_NONMATCH_THRESHOLD = 0.25;   // or <= 25% matches
 // Scanner animation state
 let scanAnimationId = null;
 let lastBBox = null;      // [x1,y1,x2,y2]
@@ -204,7 +207,13 @@ async function handleFileUpload(file) {
         uploadedFaceEncoding = true;
         disableUploadUI();
       } else {
-        showStatus(uploadStatus, result.error, 'error');
+        // Show a friendly message instead of undefined; treat as info so UI keeps retrying
+        const msg = result.message || result.error || 'Retrying...';
+        showStatus(uploadStatus, msg, 'info');
+        // If faces are provided (partial), render basic face info panel
+        if (result.faces && result.faces.length > 0) {
+          try { showFaceInfo({ faces_detected: result.faces.length, faces: result.faces }); } catch {}
+        }
       }
     } catch (error) {
       showStatus(uploadStatus, 'Error uploading image: ' + error.message, 'error');
@@ -388,6 +397,7 @@ async function captureAndCompare() {
       showCompareDetails(imageData, result);
       sessionResults.push({ match: !!result.match, confidence: Number(result.confidence || 0) });
       updateLiveScanStatus();
+      maybeAutoStop();
     } else {
       const ctx = cameraOverlay.getContext('2d');
       ctx.clearRect(0, 0, cameraOverlay.width, cameraOverlay.height);
@@ -405,14 +415,9 @@ function startVerificationSession() {
   if (sessionActive) return;
   sessionActive = true;
   sessionResults = [];
-  const startTs = Date.now();
   if (autoCompareInterval) clearInterval(autoCompareInterval);
   autoCompareInterval = setInterval(async () => {
     if (!sessionActive) return;
-    if (Date.now() - startTs >= SESSION_DURATION_MS) {
-      endVerificationSession(false);
-      return;
-    }
     await captureAndCompare();
   }, SAMPLE_INTERVAL_MS);
 }
@@ -443,6 +448,17 @@ function endVerificationSession(forceStop) {
       <p><strong>Matches:</strong> ${matches}</p>
       <p><strong>Avg confidence:</strong> ${(avgConfidence * 100).toFixed(1)}%</p>
     </div>`;
+}
+
+function maybeAutoStop() {
+  if (!sessionActive) return;
+  const total = sessionResults.length;
+  if (total < AUTO_MIN_SAMPLES) return;
+  const matches = sessionResults.filter(r => r.match).length;
+  const ratio = matches / total;
+  if (ratio >= AUTO_MATCH_THRESHOLD || ratio <= AUTO_NONMATCH_THRESHOLD) {
+    endVerificationSession(false);
+  }
 }
 
 function displayRecognitionResult(result) {
@@ -708,20 +724,26 @@ async function startEnrollCamera() {
       try {
         const resp = await fetch('/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: imageData }) });
         const result = await resp.json();
+        const ectx = enrollOverlay.getContext('2d');
+        enrollOverlay.width = enrollVideo.videoWidth;
+        enrollOverlay.height = enrollVideo.videoHeight;
+        ectx.clearRect(0, 0, enrollOverlay.width, enrollOverlay.height);
+        if (result && result.faces && result.faces.length > 0) {
+          // Draw all detected boxes while retrying
+          for (const f of result.faces) {
+            const [x1, y1, x2, y2] = f.bbox || [];
+            if (x2 > x1 && y2 > y1) {
+              ectx.strokeStyle = '#22c55e';
+              ectx.lineWidth = 3;
+              ectx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+            }
+          }
+        }
         if (result && result.success) {
           showStatus(enrollStatus, 'Enrollment successful. You can stop the enrollment camera.', 'success');
-          // Draw bbox on overlay (no guide in Step 1)
-          const ectx = enrollOverlay.getContext('2d');
-          enrollOverlay.width = enrollVideo.videoWidth;
-          enrollOverlay.height = enrollVideo.videoHeight;
-          ectx.clearRect(0, 0, enrollOverlay.width, enrollOverlay.height);
           if (result.faces && result.faces.length > 0) {
             const face = result.faces[0];
             const bbox = face.bbox;
-            const [x1, y1, x2, y2] = bbox;
-            ectx.strokeStyle = '#22c55e';
-            ectx.lineWidth = 3;
-            ectx.strokeRect(x1, y1, x2 - x1, y2 - y1);
             // Save enrolled crop and show details
             try {
               enrolledFaceCropData = await cropFromDataUrl(imageData, bbox);
@@ -733,15 +755,15 @@ async function startEnrollCamera() {
           disableUploadUI();
           clearInterval(enrollInterval);
           enrollInterval = null;
-          // Auto-hide enrollment camera after a successful enrollment
           try { stopEnrollCamera(); } catch {}
-        } else if (result && result.error) {
-          showStatus(enrollStatus, result.error, 'error');
+        } else if (result && result.message) {
+          // Show retrying status subtly
+          showStatus(enrollStatus, (result.message || 'Retrying...'), 'info');
         }
       } catch (e) {
         // ignore transient errors
       }
-    }, 1200);
+    }, 1000);
   } catch (e) {
     showStatus(enrollStatus, 'Error starting enrollment camera: ' + e.message, 'error');
   }

@@ -44,17 +44,17 @@ def _compute_bbox_metrics(image: np.ndarray, bbox_xyxy):
 
 
 def analyze_image_with_both_algorithms(image: np.ndarray) -> Dict[str, Any]:
-    """Run the configured YOLO face detector and return metrics."""
-    from app import detect_faces_yolo
+    """Run the same detector flow as app.py (YOLO, fallback to MediaPipe) and return metrics."""
+    from app import detect_faces, get_yolo_model_name
 
     results: Dict[str, Any] = {}
 
-    # YOLO analysis
+    # Detection analysis (same flow as app.py)
     t1 = time.perf_counter()
-    yolo_faces = detect_faces_yolo(image)
+    faces = detect_faces(image)
     cv_time_ms = (time.perf_counter() - t1) * 1000.0
-    if yolo_faces:
-        first = list(yolo_faces.values())[0]
+    if faces:
+        first = list(faces.values())[0]
         bbox = first.get('facial_area')
         score = float(first.get('score', 0.0))
         metrics = _compute_bbox_metrics(image, bbox)
@@ -74,6 +74,7 @@ def analyze_image_with_both_algorithms(image: np.ndarray) -> Dict[str, Any]:
     # Single-detector summary
     results['summary'] = {
         'detector': 'yolo',
+        'model': get_yolo_model_name(),
         'found': results['yolo'].get('found', False)
     }
 

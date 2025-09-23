@@ -11,37 +11,65 @@ from typing import Dict
 
 # Cache YOLO model to avoid reloading on each request
 _YOLO_MODEL = None
+_YOLO_MODEL_NAME = None
 
 def _get_yolo_model():
     global _YOLO_MODEL
+    global _YOLO_MODEL_NAME
     if _YOLO_MODEL is not None:
         return _YOLO_MODEL
     try:
         from ultralytics import YOLO
         # Resolve model path; allow override via env var (generic YOLO)
-        # Try common good face-specific checkpoints in order if not provided
+        # Prefer well-known YOLO-FACE checkpoints, try multiple options
         candidates = []
         env_model = os.getenv('YOLO_MODEL') or os.getenv('YOLO_FACE_MODEL')
         if env_model:
             candidates.append(env_model)
         # local models directory
+        candidates.append(os.path.join('models', 'yolo11s-face.pt'))
         candidates.append(os.path.join('models', 'yolo11n-face.pt'))
+        candidates.append(os.path.join('models', 'yolov8s-face.pt'))
         candidates.append(os.path.join('models', 'yolov8n-face.pt'))
+        candidates.append(os.path.join('models', 'yolov5s-face.pt'))
         # auto-download names
-        candidates.append('yolo11n-face.pt')
         candidates.append('yolov8n-face.pt')
-        model_path = None
+        candidates.append('yolov8s-face.pt')
+        candidates.append('yolov5s-face.pt')
+        candidates.append('yolo11n-face.pt')
+        candidates.append('yolo11s-face.pt')
+        last_error = None
         for cand in candidates:
-            if cand and (os.path.isfile(cand) or cand.endswith('.pt')):
-                model_path = cand
-                break
-        if model_path is None:
-            model_path = 'yolov8n-face.pt'
-        _YOLO_MODEL = YOLO(model_path)
-        return _YOLO_MODEL
+            if not cand:
+                continue
+            try:
+                # If local path with separator, ensure it exists
+                if (os.path.sep in cand or '/' in cand or '\\' in cand) and not os.path.isfile(cand):
+                    continue
+                _YOLO_MODEL = YOLO(cand)
+                _YOLO_MODEL_NAME = cand
+                return _YOLO_MODEL
+            except Exception as e:
+                last_error = e
+                continue
+        # Final fallback to yolov8n-face.pt
+        try:
+            _YOLO_MODEL = YOLO('yolov8n-face.pt')
+            _YOLO_MODEL_NAME = 'yolov8n-face.pt'
+            return _YOLO_MODEL
+        except Exception as e:
+            print(f"Failed to load any YOLO face model. Last error: {e or last_error}")
+            return None
     except Exception as e:
         print(f"Error loading YOLO model: {e}")
         return None
+
+def get_yolo_model_name() -> str:
+    """Return the name/path of the loaded YOLO model, or an empty string."""
+    try:
+        return _YOLO_MODEL_NAME or ""
+    except Exception:
+        return ""
 
 app = Flask(__name__)
 CORS(app)
@@ -81,7 +109,7 @@ def detect_faces_yolo(image: np.ndarray) -> Dict[str, dict]:
 
         # Inference settings tuned for faces
         infer_imgsz = int(os.getenv('YOLO_IMGSZ', os.getenv('YOLO_FACE_IMGSZ', '640')))
-        conf_thr = float(os.getenv('YOLO_CONF', os.getenv('YOLO_FACE_CONF', '0.35')))
+        conf_thr = float(os.getenv('YOLO_CONF', os.getenv('YOLO_FACE_CONF', '0.25')))
         iou_thr = float(os.getenv('YOLO_IOU', os.getenv('YOLO_FACE_IOU', '0.5')))
 
         # Run inference (Ultralytics accepts numpy arrays in RGB)
@@ -92,8 +120,22 @@ def detect_faces_yolo(image: np.ndarray) -> Dict[str, dict]:
         # Take first image's results
         res = results[0]
         boxes = getattr(res, 'boxes', None)
+        # Retry with more permissive settings if initial pass found no boxes
         if boxes is None or len(boxes) == 0:
-            return {}
+            try:
+                retry_imgsz = max(640, int(infer_imgsz * 1.5))
+                retry_imgsz = min(1280, retry_imgsz)
+                retry_conf = min(0.20, conf_thr * 0.7)
+                retry_iou = max(0.45, iou_thr * 0.9)
+                results = model.predict(image, imgsz=retry_imgsz, conf=retry_conf, iou=retry_iou, agnostic_nms=False, verbose=False)
+                if not results:
+                    return {}
+                res = results[0]
+                boxes = getattr(res, 'boxes', None)
+                if boxes is None or len(boxes) == 0:
+                    return {}
+            except Exception:
+                return {}
 
         # Select best face by combined score: confidence + area + center proximity
         h, w = image.shape[0], image.shape[1]
@@ -149,6 +191,21 @@ def detect_faces_yolo(image: np.ndarray) -> Dict[str, dict]:
         }
     except Exception as e:
         print(f"Error in YOLO face detection: {e}")
+        return {}
+
+def detect_faces(image: np.ndarray) -> Dict[str, dict]:
+    """Try YOLO first, then fall back to MediaPipe if no face is found."""
+    try:
+        faces = detect_faces_yolo(image) or {}
+        if faces:
+            return faces
+    except Exception:
+        pass
+    # Fallback to MediaPipe (more permissive for uploads/metrics)
+    try:
+        # Use a slightly lower confidence and looser area gating
+        return detect_faces_mediapipe_custom(image, min_confidence=0.5) or {}
+    except Exception:
         return {}
 
 def detect_faces_mediapipe(image):
@@ -239,6 +296,98 @@ def detect_faces_mediapipe(image):
         print(f"Error in MediaPipe face detection: {e}")
         return {}
 
+def detect_faces_mediapipe_custom(image, min_confidence: float = 0.6):
+    """MediaPipe FaceDetection with adjustable min_detection_confidence for flexible use (e.g., metrics).
+
+    Returns a dict with one best 'face_0' when passing quality checks; otherwise empty dict.
+    """
+    try:
+        height, width = image.shape[0], image.shape[1]
+        mp_fd = mp.solutions.face_detection
+        min_conf = max(0.1, min(0.99, float(min_confidence)))
+        with mp_fd.FaceDetection(model_selection=1, min_detection_confidence=min_conf) as detector:
+            results = detector.process(image)
+        if not results or not results.detections:
+            return {}
+        best_score = 0.0
+        best_bbox = None
+        for det in results.detections:
+            score = float(det.score[0]) if (det.score and len(det.score) > 0) else 0.0
+            rel = det.location_data.relative_bounding_box
+            x = int(max(0, rel.xmin) * width)
+            y = int(max(0, rel.ymin) * height)
+            w = int(max(0, rel.width) * width)
+            h = int(max(0, rel.height) * height)
+            x1 = max(0, x)
+            y1 = max(0, y)
+            x2 = min(width - 1, x + w)
+            y2 = min(height - 1, y + h)
+            if x2 <= x1 or y2 <= y1:
+                continue
+            area = (x2 - x1) * (y2 - y1)
+            if score > best_score or (abs(score - best_score) < 1e-6 and best_bbox is not None and area > (best_bbox[2]-best_bbox[0])*(best_bbox[3]-best_bbox[1])):
+                best_score = score
+                best_bbox = [x1, y1, x2, y2]
+        if best_bbox is None:
+            return {}
+        # Looser quality checks for metrics
+        x1, y1, x2, y2 = best_bbox
+        face_w = x2 - x1
+        face_h = y2 - y1
+        area_ratio = (face_w * face_h) / float(width * height) if width * height > 0 else 0.0
+        if area_ratio < 0.03:  # more permissive than enrollment path
+            return {}
+        return {
+            'face_0': {
+                'score': float(best_score),
+                'facial_area': [int(v) for v in best_bbox]
+            }
+        }
+    except Exception as e:
+        print(f"Error in MediaPipe custom detection: {e}")
+        return {}
+
+def detect_faces_mediapipe_any(image, min_confidence: float = 0.3):
+    """MediaPipe detection without strict full-face gating. Returns best face if any."""
+    try:
+        height, width = image.shape[0], image.shape[1]
+        mp_fd = mp.solutions.face_detection
+        min_conf = max(0.05, min(0.99, float(min_confidence)))
+        with mp_fd.FaceDetection(model_selection=1, min_detection_confidence=min_conf) as detector:
+            results = detector.process(image)
+        if not results or not results.detections:
+            return {}
+        best_score = 0.0
+        best_bbox = None
+        for det in results.detections:
+            score = float(det.score[0]) if (det.score and len(det.score) > 0) else 0.0
+            rel = det.location_data.relative_bounding_box
+            x = int(max(0, rel.xmin) * width)
+            y = int(max(0, rel.ymin) * height)
+            w = int(max(0, rel.width) * width)
+            h = int(max(0, rel.height) * height)
+            x1 = max(0, x)
+            y1 = max(0, y)
+            x2 = min(width - 1, x + w)
+            y2 = min(height - 1, y + h)
+            if x2 <= x1 or y2 <= y1:
+                continue
+            area = (x2 - x1) * (y2 - y1)
+            if score > best_score or (abs(score - best_score) < 1e-6 and best_bbox is not None and area > (best_bbox[2]-best_bbox[0])*(best_bbox[3]-best_bbox[1])):
+                best_score = score
+                best_bbox = [x1, y1, x2, y2]
+        if best_bbox is None:
+            return {}
+        return {
+            'face_0': {
+                'score': float(best_score),
+                'facial_area': [int(v) for v in best_bbox]
+            }
+        }
+    except Exception as e:
+        print(f"Error in MediaPipe any detection: {e}")
+        return {}
+
 def extract_face_features(image, face_rect):
     """Extract face features using OpenCV's LBPH face recognizer"""
     try:
@@ -312,11 +461,26 @@ def upload_image():
         # Process the uploaded image
         image = process_image(image_data)
         
-        # Detect faces using YOLOv8 (upload path)
-        faces = detect_faces_yolo(image)
+        # Detect faces using YOLO (fallback to MediaPipe if needed)
+        faces = detect_faces(image)
         
         if not faces:
-            return jsonify({'error': 'No faces detected in uploaded image'}), 400
+            # Check if a partial/incomplete face is present to give clearer guidance
+            partial = detect_faces_mediapipe_any(image, min_confidence=0.3) or {}
+            partial_faces = []
+            if partial:
+                for face_id, face_data in partial.items():
+                    partial_faces.append({
+                        'id': face_id,
+                        'confidence': float(face_data.get('score', 0.0)),
+                        'bbox': [int(x) for x in face_data.get('facial_area', [])]
+                    })
+            return jsonify({
+                'success': False,
+                'faces_detected': len(partial_faces),
+                'faces': partial_faces,
+                'message': 'Face not full. Please center your face fully within the frame.'
+            }), 200
         
         # Extract features from the first (and only) detected face
         first_face = list(faces.values())[0]
@@ -375,6 +539,16 @@ def compare_faces():
         faces = detect_faces_mediapipe(image)
         
         if not faces:
+            # If a partial face exists, inform the user accordingly and provide bbox for guidance
+            partial = detect_faces_mediapipe_any(image, min_confidence=0.3) or {}
+            if partial:
+                first = list(partial.values())[0]
+                x1, y1, x2, y2 = first.get('facial_area', [0,0,0,0])
+                return jsonify({
+                    'match': False,
+                    'message': 'Face not full. Please align your face within the guide circle.',
+                    'bbox': [int(x1), int(y1), int(x2), int(y2)]
+                })
             return jsonify({'match': False, 'message': 'No faces detected in camera'})
         
         # Extract features from the first detected face (aligned by bbox)
@@ -430,9 +604,9 @@ def metrics_verify_images():
         base_img = process_image(base_image_data)
         probe_img = process_image(probe_image_data)
 
-        # Detect with MediaPipe for both base and probe
-        base_faces = detect_faces_mediapipe(base_img) or {}
-        probe_faces = detect_faces_mediapipe(probe_img) or {}
+        # Detect both base and probe with MediaPipe using a slightly lower confidence for metrics
+        base_faces = detect_faces_mediapipe_custom(base_img, min_confidence=0.5) or {}
+        probe_faces = detect_faces_mediapipe_custom(probe_img, min_confidence=0.5) or {}
 
         base_info = {'found': False}
         probe_info = {'found': False}

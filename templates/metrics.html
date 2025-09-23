@@ -109,6 +109,8 @@
             resultsDiv.classList.remove('hidden');
             verifyResults.classList.remove('hidden');
             regionMetrics.classList.add('hidden');
+            const dc = document.getElementById('detectCard'); if (dc) dc.classList.add('hidden');
+            const dn = document.getElementById('detectNotes'); if (dn) dn.classList.add('hidden');
             baseFound.textContent = data.base && data.base.found ? 'Found face' : 'No face';
             baseScore.textContent = data.base && data.base.found ? ((data.base.score || 0) * 100).toFixed(1) + '%' : '—';
             probeFound.textContent = data.probe && data.probe.found ? 'Found face' : 'No face';
@@ -118,7 +120,7 @@
             distanceEl.textContent = (data.distance || 0).toFixed(4);
             drawToCanvas(baseData, overlayBase, data.base && data.base.bbox);
             drawToCanvas(probeData, overlayProbe, data.probe && data.probe.bbox);
-          } catch (err) { status.textContent = 'Error: ' + err.message; }
+          } catch (err) { status.textContent = 'Error: ' + (err && err.message ? err.message : 'Unknown error'); }
         }
 
         runBtn.addEventListener('click', async () => {
@@ -131,24 +133,19 @@
               preview.src = e.target.result;
               try {
                 const resp = await fetch('/metrics/analyze-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: e.target.result }) });
-                const data = await resp.json();
-                if (data.error) throw new Error(data.error);
+            const data = await resp.json();
+            if (data.error) throw new Error(data.error || 'Server error');
                 status.textContent = '';
-                resultsDiv.classList.remove('hidden');
+                // Hide detection card/notes and do not render YOLO-specific results
+                const dc = document.getElementById('detectCard'); if (dc) dc.classList.add('hidden');
+                const dn = document.getElementById('detectNotes'); if (dn) dn.classList.add('hidden');
+                resultsDiv.classList.add('hidden');
                 verifyResults.classList.add('hidden');
-                regionMetrics.classList.remove('hidden');
+                if (regionMetrics) regionMetrics.classList.add('hidden');
+                // Still draw overlay bbox if provided
                 const cv = data.yolo || {};
-                cvFound.textContent = cv.found ? 'Found face' : 'No face';
-                cvFound.className = 'inline-flex items-center px-2 py-1 rounded-full text-xs ' + (cv.found ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700');
-                cvTime.textContent = (cv.time_ms || 0).toFixed(1) + ' ms';
-                cvScore.textContent = cv.found ? ((cv.score || 0) * 100).toFixed(1) + '%' : '—';
-                const labels = ['Area %', 'Center Dist (↓)', 'Aspect Ratio'];
-                const cvVals = [ (cv.area_ratio || 0) * 100, (cv.center_distance_norm || 0) * 100, (cv.aspect_ratio || 0) ];
-                const ctx = document.getElementById('bar').getContext('2d');
-                if (barChart) { barChart.destroy(); }
-                barChart = new Chart(ctx, { type: 'bar', data: { labels, datasets: [ { label: 'YOLOv8', data: cvVals, backgroundColor: 'rgba(239,68,68,0.7)' } ] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' }, tooltip: { callbacks: { label: (ctx) => ctx.dataset.label + ': ' + (ctx.raw).toFixed ? ctx.raw.toFixed(2) : ctx.raw } } }, scales: { y: { beginAtZero: true } } } });
                 drawBBoxes(e.target.result, cv.bbox);
-              } catch (err) { status.textContent = 'Error: ' + err.message; }
+              } catch (err) { status.textContent = 'Error: ' + (err && err.message ? err.message : 'Unknown error'); }
             };
             reader.readAsDataURL(file);
           } else {
@@ -292,7 +289,7 @@
       <div id="results" class="hidden bg-gray-50 rounded-xl p-5 md:p-6 border">
         <h2 class="text-lg font-semibold mb-3">Results</h2>
         <div class="grid lg:grid-cols-3 gap-4">
-          <div class="bg-white rounded p-4 border">
+          <div id="detectCard" class="bg-white rounded p-4 border">
             <div class="flex items-start justify-between">
               <h3 class="font-medium">YOLOv8</h3>
               <span id="cvFound" class="inline-flex items-center px-2 py-1 rounded-full text-xs">—</span>
@@ -300,9 +297,10 @@
             <div class="mt-2 text-sm text-gray-700 space-y-1">
               <p>Time: <span id="cvTime">-</span></p>
               <p>Score: <span id="cvScore">-</span></p>
+              <p>Model: <span id="yoloModel">-</span></p>
             </div>
           </div>
-          <div class="bg-white rounded p-4 border lg:col-span-1">
+          <div id="detectNotes" class="bg-white rounded p-4 border lg:col-span-1">
             <h3 class="font-medium mb-2">Notes</h3>
             <ul class="text-sm text-gray-600 list-disc ml-5 space-y-1">
               <li>Score: YOLOv8 confidence if available.</li>
