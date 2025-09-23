@@ -75,6 +75,9 @@
             // hide detect-only controls in verify mode
             document.getElementById('drop').classList.add('hidden');
             const ac = document.getElementById('analyzeControls'); if (ac) ac.classList.add('hidden');
+            // hide detection metrics cards while in verification mode
+            const dc = document.getElementById('detectCard'); if (dc) dc.classList.add('hidden');
+            const dn = document.getElementById('detectNotes'); if (dn) dn.classList.add('hidden');
           }
         }
         modeDetect.addEventListener('click', () => setMode('detect'));
@@ -136,15 +139,23 @@
             const data = await resp.json();
             if (data.error) throw new Error(data.error || 'Server error');
                 status.textContent = '';
-                // Hide detection card/notes and do not render YOLO-specific results
-                const dc = document.getElementById('detectCard'); if (dc) dc.classList.add('hidden');
-                const dn = document.getElementById('detectNotes'); if (dn) dn.classList.add('hidden');
-                resultsDiv.classList.add('hidden');
-                verifyResults.classList.add('hidden');
-                if (regionMetrics) regionMetrics.classList.add('hidden');
-                // Still draw overlay bbox if provided
-                const cv = data.yolo || {};
-                drawBBoxes(e.target.result, cv.bbox);
+            // Show detection metrics card and chart
+            resultsDiv.classList.remove('hidden');
+            verifyResults.classList.add('hidden');
+            regionMetrics.classList.remove('hidden');
+            const dc = document.getElementById('detectCard'); if (dc) dc.classList.remove('hidden');
+            const dn = document.getElementById('detectNotes'); if (dn) dn.classList.remove('hidden');
+            const cv = data.yolo || {};
+            cvFound.textContent = cv.found ? 'Found face' : 'No face';
+            cvFound.className = 'inline-flex items-center px-2 py-1 rounded-full text-xs ' + (cv.found ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700');
+            const cvTime = document.getElementById('cvTime'); if (cvTime) cvTime.textContent = (cv.time_ms || 0).toFixed(1) + ' ms';
+            const cvScore = document.getElementById('cvScore'); if (cvScore) cvScore.textContent = cv.found ? ((cv.score || 0) * 100).toFixed(1) + '%' : '—';
+            const labels = ['Area %', 'Center Dist (↓)', 'Aspect Ratio'];
+            const cvVals = [ (cv.area_ratio || 0) * 100, (cv.center_distance_norm || 0) * 100, (cv.aspect_ratio || 0) ];
+            const ctx = document.getElementById('bar').getContext('2d');
+            if (barChart) { barChart.destroy(); }
+            barChart = new Chart(ctx, { type: 'bar', data: { labels, datasets: [ { label: 'Detection', data: cvVals, backgroundColor: 'rgba(99,102,241,0.7)' } ] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' }, tooltip: { callbacks: { label: (ctx) => ctx.dataset.label + ': ' + (ctx.raw).toFixed ? ctx.raw.toFixed(2) : ctx.raw } } }, scales: { y: { beginAtZero: true } } } });
+            drawBBoxes(e.target.result, cv.bbox);
               } catch (err) { status.textContent = 'Error: ' + (err && err.message ? err.message : 'Unknown error'); }
             };
             reader.readAsDataURL(file);
